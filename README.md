@@ -17,7 +17,7 @@ Volumetric video player for the web. Lifelike 3D content in the browser — flat
 
 | File | Description |
 |------|-------------|
-| `GraciaWebCore.js` | WASM engine — core playback runtime (zero JS dependencies) |
+| `GraciaWebPlayer.js` | Web player — its WASM core and the player over it (zero JS dependencies) |
 | `GraciaSDK.js` | Tree-shakeable ES module — player, Three.js, React hooks, XR |
 | `GraciaAIO.js` | Self-contained demo bundle (includes Three.js, React, styled player, mount helper) |
 
@@ -80,7 +80,7 @@ With the Vite plugin, WASM is wired at build time — no `moduleUrl` prop needed
 ```html
 <script type="importmap">{ "imports": {
   "@gracia/web-sdk/aio": "/path/to/GraciaAIO.<hash>.js",
-  "@gracia/web-sdk/wasm": "/path/to/GraciaWebCore.<hash>.js"
+  "@gracia/web-sdk/wasm": "/path/to/GraciaWebPlayer.<hash>.js"
 } }</script>
 <div id="player"></div>
 <script type="module">
@@ -106,11 +106,13 @@ Each HTML demo is self-contained — open the source for a full working integrat
 
 | Integration | Demo | Source | Description |
 |-------------|------|--------|-------------|
-| **Styled player** — `GraciaReactPlayer` / `mountGraciaPlayer` | [Player](https://demo.gracia.ai/) | [`examples/plain/pages/index.html`](examples/plain/pages/index.html) | Recommended starting point — pretty player, playlist, local files, XR |
+| **Styled player** — `GraciaReactPlayer` / `mountGraciaPlayer` | [Player](https://demo.gracia.ai/) | [`examples/plain/pages/index.html`](examples/plain/pages/index.html) | Recommended starting point — pretty player, playlist, local files, WebGPU/WebGL switch, XR |
 | **Vanilla JS** — `GraciaApp` + custom UI | [Vanilla UI](https://demo.gracia.ai/vanilla.html) | [`examples/plain/pages/vanilla.html`](examples/plain/pages/vanilla.html) | Low-level `GraciaApp` with hand-built controls (no styled player) |
 | **React hooks** — `useGraciaPlayer` | [React](https://demo.gracia.ai/react.html) | [`examples/plain/pages/react.html`](examples/plain/pages/react.html) | Declarative integration with hooks and playlist |
 | **Three.js** — `SplatsMesh` | [Three.js](https://demo.gracia.ai/three.html) | [`examples/plain/pages/three.html`](examples/plain/pages/three.html) | Splats as a standard Three.js mesh with environment relighting |
 | **PlayCanvas** — `GraciaSplats` | [PlayCanvas](https://demo.gracia.ai/playcanvas.html) | [`examples/plain/pages/playcanvas.html`](examples/plain/pages/playcanvas.html) | Splats with depth testing and automatic shadow casting |
+| **Multi-instance** — shared `GPUDevice` | [Multi-instance](https://demo.gracia.ai/multi-instance.html) | [`examples/plain/pages/multi-instance.html`](examples/plain/pages/multi-instance.html) | Side-by-side `GraciaWebPlayer` instances sharing one `GPUDevice` with independent cameras and files |
+| **XR UI Testbed** — `ModernControls` | [XR UI](https://demo.gracia.ai/testbed-ui.html) | [`examples/plain/pages/testbed-ui.html`](examples/plain/pages/testbed-ui.html) | Interactive desktop preview of `ModernControls` with customizable `backgroundColor`, `borderColor`, and `tint` |
 
 ### Full project examples
 
@@ -147,17 +149,17 @@ The plugin provides:
 })
 ```
 
-## Serving `GraciaWebCore.js` (non-Vite)
+## Serving `GraciaWebPlayer.js` (non-Vite)
 
-`GraciaWebCore.js` is precompiled Emscripten glue — serve it as a **static file**, not processed by your bundler.
+`GraciaWebPlayer.js` is precompiled Emscripten glue — serve it as a **static file**, not processed by your bundler.
 
 **Webpack** — read the manifest and copy the **hashed** WASM file:
 
 ```js
 import manifest from "@gracia/web-sdk/manifest";
 
-const wasmHash = manifest.files["GraciaWebCore.js"].hash;
-const hashedName = `GraciaWebCore.${wasmHash}.js`;
+const wasmHash = manifest.files["GraciaWebPlayer.js"].hash;
+const hashedName = `GraciaWebPlayer.${wasmHash}.js`;
 
 new CopyPlugin({
   patterns: [{
@@ -170,7 +172,7 @@ new CopyPlugin({
 Then reference it:
 
 ```js
-useGraciaPlayer({ containerRef, moduleUrl: `/assets/GraciaWebCore.${wasmHash}.js` });
+useGraciaPlayer({ containerRef, moduleUrl: `/assets/GraciaWebPlayer.${wasmHash}.js` });
 ```
 
 ## Caching
@@ -180,8 +182,8 @@ The SDK uses **content-hash filenames** for cache busting. After `npm install`, 
 ```ts
 import manifest from "@gracia/web-sdk/manifest";
 
-const wasmHash = manifest.files["GraciaWebCore.js"].hash; // e.g. "a1b2c3d4e5f67890"
-const hashedName = `GraciaWebCore.${wasmHash}.js`;         // copy this to your public assets
+const wasmHash = manifest.files["GraciaWebPlayer.js"].hash; // e.g. "a1b2c3d4e5f67890"
+const hashedName = `GraciaWebPlayer.${wasmHash}.js`;         // copy this to your public assets
 ```
 
 **Vite users:** `graciaPlugin` handles this automatically — no manual steps needed.
@@ -202,10 +204,12 @@ const hashedName = `GraciaWebCore.${wasmHash}.js`;         // copy this to your 
 
 | Export | Description |
 |--------|------------|
-| `GraciaPlayer` | Core player — play, pause, seek, render |
-| `GraciaApp` | High-level standalone player with camera, XR, mode switching |
-| `SplatsMesh` | Three.js `Mesh` subclass for scene graph integration |
-| `GraciaSplats` | PlayCanvas integration — splats with depth testing and shadow casting |
+| `loadGraciaPlayer` | Loads `GraciaWebPlayer` from `@gracia/web-sdk/wasm` (call `Player.requestDevice()` for a host `GPUDevice`) |
+| `GraciaApp` | Composable raw-browser host over `GraciaWebPlayer` (`<canvas>`, 2D loop, WebXR session wiring, `GraciaPlugin` hooks) |
+| `ExternalAudio` | Host-injected Web Audio bridge for `.grv` spatial audio + legacy `.mint` `<audio>` tracks |
+| `SplatsMesh` | Three.js `Mesh` subclass for WebGL2 + WebXR scene graph integration over `GraciaWebPlayer` |
+| `SplatsRendererW3` | Three.js WebGPU adapter sharing Three.js's `GPUDevice` over `GraciaWebPlayer` |
+| `GraciaSplats` | PlayCanvas adapter — splats with depth testing and shadow casting over `GraciaWebPlayer` |
 
 ### React Hooks
 
@@ -228,8 +232,8 @@ const hashedName = `GraciaWebCore.${wasmHash}.js`;         // copy this to your 
 | `scenario` | — | Where a branching pack opens; see [Branching](#branching) |
 | `controls` | `true` | Built-in playback, scene, and XR UI |
 | `sceneSelector` | `"stepper"` | `"tabs"` or `"menu"` for playlists |
-| `cameraControls` | `false` | 2D camera selector (`orbit` / `trackball` / `fly`) |
-| `localFiles` | `false` | When `true`, adds open-file control for `.mint` / `.sog` from disk |
+| `cameraControls` | `false` | 2D camera selector (`orbit` / `look`) |
+| `localFiles` | `false` | When `true`, adds open-file control for `.mint` / `.grv` / `.sog` from disk |
 | `muted` | `false` | Initial mute on first ready only |
 | `xrOverlay` | modern UI | `false` disables in-headset UI |
 | `style` / `className` | — | Root styles; use `--gr-player-*` variables (no `theme` prop) |
@@ -282,10 +286,11 @@ mountGraciaPlayer(root, {
 
 | Export | Description |
 |--------|------------|
-| `XROverlay` | Full XR experience — hand tracking, grab-to-move, UI panels |
-| `BoundaryRenderer` | Scene boundary warning in 2D and XR (outline, walls, darkening) from each source's `bounds`; pass as `boundaryRenderer` to `useGraciaPlayer` or `GraciaApp.create`. Works with any overlay |
-| `ClassicControls` | Compact VR control panel |
-| `ModernControls` | Full-featured VR control panel with mute, lock, drag-to-reposition |
+| `SceneManipulator` | Standalone `GraciaPlugin` (`gr-xr`) for WebXR hand/controller/transient-pointer grab, twist, scale, and thumbstick movement (zero Three.js/React) |
+| `XRInputReader` / `XRControls` | Low-level WebXR input reader and scene transform controller used by `SceneManipulator` |
+| `XROverlay` | Composable `GraciaPlugin` for R3F/uikit XR UI panels, rays, settings, and branching prompts |
+| `BoundaryRenderer` | Composable `GraciaPlugin` for scene boundary warning in 2D and XR (outline, walls, darkening) from each source's `bounds` |
+| `ModernControls` | VR control panel with play/pause, seek, mute, lock, slow-mo, drag-to-reposition, and theme options (`backgroundColor`, `borderColor`, `tint`) |
 
 ### Utilities
 
@@ -293,14 +298,15 @@ mountGraciaPlayer(root, {
 |--------|------------|
 | `buildApiSources(items, baseUrl)` | Resolve streaming IDs into playable sources |
 | `fetchStreamingMetadata(baseUrl, id, token)` | Fetch metadata for a streaming source |
-| `ENV_PRESETS` / `presetToLightProbe` | Environment lighting presets for AR |
-| `EnvLighting` | Environment lighting for AR scenes |
+| `ENV_PRESETS` / `envCoefsFromPreset` | Hand-tuned AR presets for `player.setEnvLighting(...)` (use `Player.envCoefsFromSH` for probe SH) |
+| `WatchTime` / `watchTime` | Watch-time reporting tracker |
 
 ## Modes
 
 | Mode | Key |
 |------|-----|
-| 2D | `pw` |
+| 2D (WebGPU) | `pw` |
+| 2D (WebGL) | `hw` |
 | VR | `vr` |
 | AR | `ar` |
 
@@ -327,9 +333,9 @@ For scenes streamed from Gracia, the player reports playback to Gracia Labs — 
 To turn it off, set this before the player opens a scene, importing from the bundle you use (`core` or `aio`):
 
 ```js
-import { GraciaPlayer } from "@gracia/web-sdk/core";
+import { GraciaApp } from "@gracia/web-sdk/core";
 
-GraciaPlayer.reportWatchTime = false;
+GraciaApp.reportWatchTime = false;
 ```
 
 ## Acknowledgements
@@ -342,7 +348,7 @@ This repository is covered by two licenses, both in the single [`LICENSE`](./LIC
 
 | What | License | Where |
 |------|---------|-------|
-| **Gracia Web SDK** — `GraciaWebCore.js`, `GraciaSDK.js`, `GraciaAIO.js`, WASM modules, type definitions, and other distributed SDK artifacts | Proprietary | [`LICENSE`](./LICENSE) — Part A |
+| **Gracia Web SDK** — `GraciaWebPlayer.js`, `GraciaSDK.js`, `GraciaAIO.js`, WASM modules, type definitions, and other distributed SDK artifacts | Proprietary | [`LICENSE`](./LICENSE) — Part A |
 | **Examples, samples & documentation** — wherever located | MIT | [`LICENSE`](./LICENSE) — Part B |
 
 All other files are © Gracia Labs. Third-party dependencies keep their own licenses.

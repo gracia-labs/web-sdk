@@ -1,8 +1,7 @@
 import {
     FlyControls,
-    GraciaPlayer,
     isValidBounds,
-    loadGraciaModule,
+    loadGraciaPlayer,
     OrbitControls,
     SplatsRendererW3,
     screenView,
@@ -38,7 +37,11 @@ const UNIT_BOX = new THREE.Box3(
 const FRAME_FROM = new THREE.Vector3(-2, 4.5, -4).normalize();
 
 const bboxCenter = (bb, out) =>
-    out.set((bb.minX + bb.maxX) / 2, (bb.minY + bb.maxY) / 2, (bb.minZ + bb.maxZ) / 2);
+    out.set(
+        (bb.min[0] + bb.max[0]) / 2,
+        (bb.min[1] + bb.max[1]) / 2,
+        (bb.min[2] + bb.max[2]) / 2,
+    );
 
 const trsOf = (obj) => ({
     translation: { x: obj.position.x, y: obj.position.y, z: obj.position.z },
@@ -69,6 +72,9 @@ const LINKED_AXES = { sector: ["x", "z"], sphere: ["x", "y", "z"] };
 export class Viewer {
     #player;
     #splats;
+    #videoObj = null;
+    #staticObj = null;
+    #videoSeq = 0;
     #staticPivot = new THREE.Object3D();
     #viewerRig = new THREE.Group();
     #overlay = new THREE.Scene();
@@ -199,7 +205,7 @@ export class Viewer {
         });
         this.#overlay.add(this.#handles.object, this.#part);
 
-        this.#splats = SplatsRendererW3.attach(player, renderer);
+        this.#splats = new SplatsRendererW3(player, renderer);
         this.#splats.root.add(this.#staticPivot);
         this.scene.add(this.#splats.root);
         // Nothing is loaded yet, so there is nothing to transform.
@@ -211,19 +217,25 @@ export class Viewer {
 
     static async create() {
         if (!navigator.gpu) throw new Error("WebGPU is not available in this browser.");
+        const adapter = await navigator.gpu.requestAdapter({ powerPreference: "high-performance" });
+        if (!adapter) throw new Error("WebGPU adapter is not available.");
 
-        const GraciaModule = await loadGraciaModule();
-        const player = await GraciaPlayer.create(
-            (opts) => GraciaModule({ ...opts, print: console.log, printErr: console.error }),
-            { canvas: document.createElement("canvas"), maxSplatsCount: 8_000_000 },
-        );
-
-        const renderer = new WebGPURenderer({ device: player.device, antialias: false });
+        const Player = await loadGraciaPlayer();
+        const renderer = new WebGPURenderer({
+            requiredLimits: Player.requiredLimits(adapter),
+            antialias: false,
+        });
         renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
         renderer.setSize(innerWidth, innerHeight);
         renderer.toneMapping = THREE.ACESFilmicToneMapping;
         renderer.toneMappingExposure = 0.8;
         await renderer.init();
+
+        const player = await Player.create({
+            device: renderer.backend.device,
+            format: navigator.gpu.getPreferredCanvasFormat(),
+            maxSplatsCount: 8_000_000,
+        });
 
         return new Viewer(player, renderer);
     }
@@ -248,10 +260,23 @@ export class Viewer {
 
     openVideo(source) {
         const trs = trsOf(this.#splats.root);
-        this.#player.open(source.handle ? { localFile: source.handle } : { file: source.file });
+        if (this.#videoObj) {
+            this.#player.remove(this.#videoObj);
+            this.#videoObj = null;
+        }
+        const seq = ++this.#videoSeq;
+        const src = source.handle ? { localFile: source.handle } : { file: source.file };
+        if (source.name?.toLowerCase().endsWith(".grv")) src.type = "grv";
+        void this.#player.add(src).then((obj) => {
+            if (seq !== this.#videoSeq) {
+                this.#player.remove(obj);
+                return;
+            }
+            this.#videoObj = obj;
+            this.#player.play();
+        });
         applyTrs(this.#splats.root, trs);
         this.#splats.root.updateMatrixWorld(true);
-        this.#player.play();
         this.#content = { ...this.#content, video: source.name };
         this.setGizmoTarget(this.#target);
         this.emit("content");
@@ -260,8 +285,13 @@ export class Viewer {
     async openEnvironment(source) {
         const trs = trsOf(this.#staticPivot);
         const file = source.handle ? await source.handle.getFile() : source.file;
-        await this.#player.open({ file, type: "static" });
+        if (this.#staticObj) {
+            this.#player.remove(this.#staticObj);
+            this.#staticObj = null;
+        }
+        this.#staticObj = await this.#player.add({ file, type: "static" });
         applyTrs(this.#staticPivot, trs);
+        this.#staticObj.setTransform(this.#staticPivot.matrix.elements);
         this.#content = { ...this.#content, environment: source.name };
         this.setGizmoTarget(this.#target);
         this.emit("content");
@@ -269,7 +299,11 @@ export class Viewer {
 
     clearVideo() {
         if (!this.#content.video) return;
-        this.#player.clearVideo();
+        ++this.#videoSeq;
+        if (this.#videoObj) {
+            this.#player.remove(this.#videoObj);
+            this.#videoObj = null;
+        }
         this.#content = { ...this.#content, video: null };
         this.setGizmoTarget(this.#target);
         this.emit("content");
@@ -277,7 +311,10 @@ export class Viewer {
 
     clearEnvironment() {
         if (!this.#content.environment) return;
-        this.#player.clearEnvironment();
+        if (this.#staticObj) {
+            this.#player.remove(this.#staticObj);
+            this.#staticObj = null;
+        }
         this.#content = { ...this.#content, environment: null };
         this.setGizmoTarget(this.#target);
         this.emit("content");
@@ -288,15 +325,15 @@ export class Viewer {
     get playback() {
         return {
             hasVideo: !!this.#content.video,
-            isPlaying: this.#player.isPlaying,
+            isPlaying: this.#player.clock.playing,
             isBuffering: this.#player.isBuffering,
-            currentTime: this.#player.currentTime,
-            duration: this.#player.duration ?? 0,
+            currentTime: this.#player.clock.time,
+            duration: this.#player.duration,
         };
     }
 
     togglePlay() {
-        if (this.#player.isPlaying) this.#player.pause();
+        if (this.#player.clock.playing) this.#player.pause();
         else this.#player.play();
     }
 
@@ -695,7 +732,7 @@ export class Viewer {
     }
 
     #syncScreenCamera() {
-        const bb = this.#content.video ? this.#player.getBBox() : null;
+        const bb = this.#videoObj ? this.#videoObj.box() : null;
         this.#screenCamera.visible = !!bb;
         if (!bb) return;
         this.#splats.root.updateMatrixWorld();
@@ -801,7 +838,7 @@ export class Viewer {
             else this.#controls?.update();
 
             this.#staticPivot.updateMatrix();
-            this.#splats.setStaticModelMatrix(this.#staticPivot.matrix.elements);
+            this.#staticObj?.setTransform(this.#staticPivot.matrix.elements);
             this.#bounds?.refresh();
             this.#bounds?.faceCamera(this.camera);
             this.#handles.update();

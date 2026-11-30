@@ -6,7 +6,7 @@
     <title>Gracia Three.js WebGPU</title>
     <script type="importmap">{ "imports": {
         "@gracia/web-sdk/aio": "/dist/GraciaAIO.__SDK_HASH__.js",
-        "@gracia/web-sdk/wasm": "/dist/GraciaWebCore.__WASM_HASH__.js"
+        "@gracia/web-sdk/wasm": "/dist/GraciaWebPlayer.__WASM_HASH__.js"
     } }</script>
     <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
@@ -78,7 +78,7 @@
                 <span class="lbl">WebGPU</span>
                 <div class="divider"></div>
                 <button type="button" class="btn" id="fileBtn">Open file&hellip;</button>
-                <input type="file" id="fileInput" accept=".mint,.sog" style="display:none">
+                <input type="file" id="fileInput" accept=".mint,.grv,.sog" style="display:none">
             </div>
             <div class="panel hide-sm">
                 <span class="lbl">Gizmo</span>
@@ -97,9 +97,9 @@
     </div>
 
     <script type="module">
-    import { GraciaPlayer, loadGraciaModule, OrbitControls, SplatsRendererW3, Stats, THREE, TransformControls, WebGPURenderer } from '@gracia/web-sdk/aio';
+    import { loadGraciaPlayer, OrbitControls, SplatsRendererW3, Stats, THREE, TransformControls, WebGPURenderer } from '@gracia/web-sdk/aio';
 
-    const GraciaModule = await loadGraciaModule();
+    const Player = await loadGraciaPlayer();
 
     const $ = id => document.getElementById(id);
     const mk = (tag, cls, par) => { const e = document.createElement(tag); if (cls) e.className = cls; par?.appendChild(e); return e; };
@@ -107,19 +107,27 @@
     const fmt = t => (!Number.isFinite(t) || t < 0) ? '0:00' : `${~~(t / 60)}:${String(~~t % 60).padStart(2, '0')}`;
 
     if (!navigator.gpu) { document.body.textContent = 'WebGPU not supported'; throw new Error('No WebGPU'); }
+    const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
+    if (!adapter) { document.body.textContent = 'WebGPU adapter unavailable'; throw new Error('No WebGPU adapter'); }
 
-    const moduleOpts = opts => GraciaModule({ ...opts, print: console.log, printErr: console.error });
-    const player = await GraciaPlayer.create(moduleOpts, { canvas: document.createElement('canvas') });
+    /* ── Three.js WebGPU scene (owns GPUDevice) ──────── */
 
-    /* ── Three.js WebGPU scene ──────────────────────── */
-
-    const renderer = new WebGPURenderer({ device: player.device, antialias: false, alpha: true });
+    const renderer = new WebGPURenderer({
+        requiredLimits: Player.requiredLimits(adapter),
+        antialias: false,
+        alpha: true,
+    });
     renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     renderer.setSize(innerWidth, innerHeight);
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 0.6;
     await renderer.init();
     document.body.prepend(renderer.domElement);
+
+    const player = await Player.create({
+        device: renderer.backend.device,
+        format: navigator.gpu.getPreferredCanvasFormat(),
+    });
 
     const stats = new Stats();
     stats.dom.style.cssText = 'position:fixed;top:14px;right:16px;z-index:20;cursor:pointer;opacity:0.8;';
@@ -204,20 +212,21 @@
     let splats = null;
 
     async function initGracia() {
-        splats = SplatsRendererW3.attach(player, renderer);
+        splats = new SplatsRendererW3(player, renderer);
         scene.add(splats.root);
         gizmo.attach(splats.root);
     }
 
     /* ── File open ─────────────────────────────────── */
 
-    function openFile(src) {
+    async function openFile(src) {
         if (!splats) return;
-        const p = splats.player; p.close();
+        const p = splats.player;
+        p.clear();
         splats.root.position.set(0, 0, 0);
         splats.root.quaternion.identity();
         splats.root.scale.set(1, 1, 1);
-        p.open(src);
+        await p.add(src);
         p.play();
     }
 
@@ -227,15 +236,16 @@
                 let handles;
                 try {
                     handles = await showOpenFilePicker({
-                        types: [{ description: 'Volumetric video', accept: { 'application/octet-stream': ['.mint', '.sog'] } }],
+                        types: [{ description: 'Volumetric video', accept: { 'application/octet-stream': ['.mint', '.grv', '.sog'] } }],
                     });
                 } catch { return; }
                 const handle = handles[0];
-                if (handle.name.endsWith('.sog')) {
+                const lower = handle.name.toLowerCase();
+                if (lower.endsWith('.sog')) {
                     const f = await handle.getFile();
                     openFile({ file: f, type: 'static' });
                 } else {
-                    openFile({ localFile: handle });
+                    openFile({ localFile: handle, ...(lower.endsWith('.grv') && { type: 'grv' }) });
                 }
             } else {
                 $('fileInput').click();
@@ -244,7 +254,10 @@
         $('fileInput').onchange = e => {
             const f = e.target.files[0]; if (!f) return;
             e.target.value = '';
-            openFile(f.name.endsWith('.sog') ? { file: f, type: 'static' } : { file: f });
+            const lower = f.name.toLowerCase();
+            openFile(lower.endsWith('.sog')
+                ? { file: f, type: 'static' }
+                : { file: f, ...(lower.endsWith('.grv') && { type: 'grv' }) });
         };
     }
 
@@ -268,7 +281,7 @@
             btn.innerHTML = `<span style="color:#fff;font-size:${sz}px${ml}${anim}">${ICO[s]}</span>`;
         }
         icon('play');
-        btn.onclick = () => { if (!splats) return; const p = splats.player; p.isPlaying ? p.pause() : p.play(); };
+        btn.onclick = () => { if (!splats) return; const p = splats.player; p.clock.playing ? p.pause() : p.play(); };
 
         track.onpointerdown = e => { e.preventDefault(); drag = true; track.setPointerCapture(e.pointerId); pos(pct(e)); splats?.player.seek(pct(e) * dur()); };
         track.onpointermove = e => { if (!drag) return; pos(pct(e)); splats?.player.seek(pct(e) * dur()); };
@@ -278,8 +291,8 @@
         return () => {
             if (!splats) return;
             const p = splats.player;
-            icon(p.isBuffering ? 'spin' : p.isPlaying ? 'pause' : 'play');
-            const c = p.currentTime, d = dur();
+            icon(p.isBuffering ? 'spin' : p.clock.playing ? 'pause' : 'play');
+            const c = p.clock.time, d = dur();
             if (!drag && d > 0) pos(clamp(c / d));
             time.textContent = `${fmt(c)} / ${fmt(d)}`;
         };

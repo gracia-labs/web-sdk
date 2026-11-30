@@ -9,7 +9,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet">
     <script type="importmap">{ "imports": {
         "@gracia/web-sdk/aio": "/dist/GraciaAIO.__SDK_HASH__.js",
-        "@gracia/web-sdk/wasm": "/dist/GraciaWebCore.__WASM_HASH__.js"
+        "@gracia/web-sdk/wasm": "/dist/GraciaWebPlayer.__WASM_HASH__.js"
     } }</script>
     <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
@@ -44,6 +44,11 @@
     .top-left { min-width: 0; flex: 0 1 auto; }
     .top-center { flex-shrink: 0; }
     .top-right { flex-shrink: 0; justify-content: flex-end; flex-direction: column; align-items: flex-end; gap: 4px; }
+    .top-actions { display: flex; align-items: center; gap: 6px; }
+    .seg-pill { display: inline-flex; align-items: center; height: 28px; padding: 2px; border: 1px solid rgba(255,255,255,.15); border-radius: 14px; background: rgba(0,0,0,.45); backdrop-filter: blur(8px); }
+    .seg-pill button { height: 22px; padding: 0 9px; border: 0; border-radius: 11px; background: transparent; color: rgba(255,255,255,.65); cursor: pointer; font: 500 11px/22px inherit; transition: background .15s, color .12s; }
+    .seg-pill button:hover { color: #fff; }
+    .seg-pill button.on { background: rgba(255,255,255,.16); color: #fff; }
 
     .bot { display: flex; flex-direction: column; gap: 8px; }
 
@@ -146,7 +151,7 @@
                     <div class="dd-menu" id="srcMenu"></div>
                 </div>
                 <button type="button" class="pill-btn icon-only" id="fileBtn" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg><span class="btn-label">Open file</span></button>
-                <input type="file" id="fileInput" accept=".sog,.mint" style="display:none">
+                <input type="file" id="fileInput" accept=".sog,.mint,.grv" style="display:none">
             </div>
             <div class="top-center">
                 <button type="button" class="pill-btn on" data-mode="pw">2D</button>
@@ -154,7 +159,13 @@
                 <button type="button" class="pill-btn" data-mode="ar" disabled style="display:none">AR</button>
             </div>
             <div class="top-right">
-                <button type="button" class="pill-btn icon-only" id="resetBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 1 3 6.75"/><polyline points="3 22 3 16 9 16"/></svg><span class="btn-label">Reset</span></button>
+                <div class="top-actions">
+                    <div class="seg-pill" id="camSwitch" role="group" aria-label="Camera mode">
+                        <button type="button" class="on" data-ctrl="orbit" aria-pressed="true">Orbit</button>
+                        <button type="button" data-ctrl="look" aria-pressed="false">Look</button>
+                    </div>
+                    <button type="button" class="pill-btn icon-only" id="resetBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 1 3 6.75"/><polyline points="3 22 3 16 9 16"/></svg><span class="btn-label">Reset</span></button>
+                </div>
                 <span id="versionPill" style="font:500 9px/1 monospace;color:rgba(255,255,255,.35);padding:2px 6px;border-radius:3px;background:rgba(0,0,0,.4);white-space:nowrap;cursor:default;position:relative;"><span id="vpTip" style="display:none;position:absolute;right:0;top:calc(100% + 6px);background:rgba(10,10,10,.95);border:1px solid rgba(255,255,255,.12);border-radius:4px;padding:6px 8px;white-space:pre;font:9px/1.5 monospace;color:rgba(255,255,255,.55);z-index:100;min-width:180px;box-shadow:0 4px 12px rgba(0,0,0,.7);pointer-events:none;"></span></span>
             </div>
         </div>
@@ -167,15 +178,11 @@
         <div class="ctrl-title">Camera</div>
         <button type="button" class="ctrl-btn on" data-ctrl="orbit">
             <span class="ctrl-label">Orbit</span>
-            <span class="ctrl-keys"><b>Left-click</b> drag to rotate &middot; <b>Right-click</b> drag to pan<br><b>Scroll</b> to zoom in/out</span>
+            <span class="ctrl-keys"><b>Left-click</b> drag to orbit &middot; <b>Right-click</b> drag to pan<br><b>Scroll</b> to zoom &middot; <b>WASD</b> to fly</span>
         </button>
-        <button type="button" class="ctrl-btn" data-ctrl="trackball">
-            <span class="ctrl-label">Trackball</span>
-            <span class="ctrl-keys"><b>Left-click</b> drag to rotate freely &middot; <b>Right-click</b> drag to pan<br><b>Scroll</b> to zoom in/out</span>
-        </button>
-        <button type="button" class="ctrl-btn" data-ctrl="fly">
-            <span class="ctrl-label">Fly</span>
-            <span class="ctrl-keys"><b>W/S</b> forward &amp; back &middot; <b>A/D</b> strafe &middot; <b>R/F</b> up &amp; down<br><b>Q/E</b> roll &middot; <b>Drag</b> to look around</span>
+        <button type="button" class="ctrl-btn" data-ctrl="look">
+            <span class="ctrl-label">Look</span>
+            <span class="ctrl-keys"><b>Left-click</b> drag to look around &middot; <b>Right-click</b> drag to pan<br><b>W/S</b> forward &amp; back &middot; <b>A/D</b> strafe &middot; <b>R/F</b> up &amp; down &middot; <b>Q/E</b> roll</span>
         </button>
     </div>
 
@@ -195,7 +202,7 @@
     </div>
 
     <script type="module">
-    import { BoundaryRenderer, buildApiSources, GraciaApp, loadGraciaModule, THREE, XROverlay } from '@gracia/web-sdk/aio';
+    import { BoundaryRenderer, buildApiSources, GraciaApp, loadGraciaPlayer, SceneManipulator, THREE, XROverlay } from '@gracia/web-sdk/aio';
 
     // Debug panel (?debug=1) — must be before loadGraciaModule to capture its logs
     const _dbg = new URLSearchParams(location.search).get('debug') === '1';
@@ -239,7 +246,7 @@
         }).catch(() => { ampQueue = null; });
     }
 
-    const GraciaModule = await loadGraciaModule();
+    const Player = await loadGraciaPlayer();
 
     // Debug tooltip (GPU info; WASM build time appended after load)
     {
@@ -317,7 +324,8 @@
         $('loader').classList.remove('light');
     }
 
-    function mountBar(player, container) {
+    function mountBar(app, container) {
+        const player = app.player;
         const bar = mk('div', 'vb', container), btn = mk('button', 'vb-btn', bar);
         const slider = mk('div', 'vb-track', bar), fill = mk('div', 'vb-fill', slider);
         const thumb = mk('div', 'vb-thumb', slider), time = mk('span', 'vb-time', bar);
@@ -333,10 +341,10 @@
             speedVal.textContent = `${s.toFixed(2).replace(/0$/, '')}x`;
             speedVal.classList.toggle('mod', s !== 1);
         };
-        showSpeed(snapSpeed(player.speed ?? 1));
+        showSpeed(snapSpeed(player.clock.speed ?? 1));
         speedInput.oninput = () => {
             const s = snapSpeed(+speedInput.value);
-            player.setSpeed?.(s);
+            player.setSpeed(s);
             showSpeed(s);
         };
 
@@ -346,8 +354,8 @@
         const dur = () => player.duration ?? 0;
         const pct = e => clamp((e.clientX - slider.getBoundingClientRect().left) / slider.offsetWidth);
         const toggle = () => {
-            track(player.isPlaying ? 'streaming_pause_clicked' : 'streaming_play_clicked');
-            player.isPlaying ? player.pause() : player.play();
+            track(player.clock.playing ? 'streaming_pause_clicked' : 'streaming_play_clicked');
+            player.clock.playing ? player.pause() : player.play();
         };
 
         function setIcon(s) {
@@ -365,33 +373,33 @@
         muteBtn.onclick = () => {
             isMuted = !isMuted;
             // Runs inside the click gesture, so enableAudio()'s context unlock is honored.
-            if (isMuted) player.disableAudio?.();
-            else { player.enableAudio?.(); player.setVolume?.(1); }
+            if (isMuted) app.disableAudio();
+            else { app.enableAudio(); app.setVolume(1); }
             syncMuteIcon();
             track(isMuted ? 'streaming_mute_clicked' : 'streaming_unmute_clicked');
         };
 
-        slider.onpointerdown = e => { e.preventDefault(); drag = true; pos(pct(e)); player.seek?.(pct(e) * dur()); slider.setPointerCapture(e.pointerId); };
-        slider.onpointermove = e => { if (!drag) return; pos(pct(e)); player.seek?.(pct(e) * dur()); };
+        slider.onpointerdown = e => { e.preventDefault(); drag = true; pos(pct(e)); player.seek(pct(e) * dur()); slider.setPointerCapture(e.pointerId); };
+        slider.onpointermove = e => { if (!drag) return; pos(pct(e)); player.seek(pct(e) * dur()); };
         slider.onpointerup = e => { if (drag) { drag = false; slider.releasePointerCapture(e.pointerId); track('streaming_rewinded'); } };
         slider.onpointercancel = () => { drag = false; };
 
         const onKey = e => {
             if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return; // e.g. the speed slider
             if (e.code === 'Space') { e.preventDefault(); toggle(); }
-            else if (e.code === 'ArrowLeft')  { player.seek?.(clamp(player.currentTime - 5, 0, dur())); track('streaming_rewinded'); }
-            else if (e.code === 'ArrowRight') { player.seek?.(clamp(player.currentTime + 5, 0, dur())); track('streaming_rewinded'); }
+            else if (e.code === 'ArrowLeft')  { player.seek(clamp(player.clock.time - 5, 0, dur())); track('streaming_rewinded'); }
+            else if (e.code === 'ArrowRight') { player.seek(clamp(player.clock.time + 5, 0, dur())); track('streaming_rewinded'); }
         };
         document.addEventListener('keydown', onKey);
 
         (function loop() {
             rafId = requestAnimationFrame(loop);
-            const busy = player.isBuffering ?? false;
-            setIcon(busy ? 'spinner' : player.isPlaying ? 'pause' : 'play');
-            const c = player.currentTime ?? 0, d = dur();
+            const busy = player.isBuffering;
+            setIcon(busy ? 'spinner' : player.clock.playing ? 'pause' : 'play');
+            const c = player.clock.time, d = dur();
             if (!drag && d > 0) pos(clamp(c / d));
             time.textContent = `${fmt(c)} / ${fmt(d)}`;
-            muteBtn.style.display = currentSource?.audio ? '' : 'none';
+            muteBtn.style.display = (currentSource?.audio || player.hasSounds) ? '' : 'none';
         })();
 
         return () => { cancelAnimationFrame(rafId); document.removeEventListener('keydown', onKey); bar.remove(); };
@@ -452,7 +460,15 @@
         for (const s of sources) Object.assign(mk('button', 'dd-item', $('srcMenu')), { textContent: s.label }).dataset.src = s.id;
     }
 
-    function initDropdown(app) {
+    function syncCameraCtrl(mode) {
+        for (const b of document.querySelectorAll('[data-ctrl]')) {
+            const on = b.dataset.ctrl === mode;
+            b.classList.toggle('on', on);
+            if (b.hasAttribute('aria-pressed')) b.setAttribute('aria-pressed', String(on));
+        }
+    }
+
+    function initDropdown(loadScene) {
         const dd = $('srcDD'), tog = $('srcToggle'), menu = $('srcMenu');
         tog.onclick = () => dd.classList.toggle('open');
         document.addEventListener('click', e => { if (!dd.contains(e.target)) dd.classList.remove('open'); });
@@ -460,16 +476,12 @@
             const item = e.target.closest('.dd-item'); if (!item) return;
             dd.classList.remove('open');
             const idx = sources.findIndex(s => s.id === item.dataset.src);
-            if (idx >= 0) app.loadScene(idx);
+            if (idx >= 0) loadScene(idx);
         };
-        app.onSceneChange = src => {
+        return src => {
             currentSource = src;
             tog.textContent = src.label;
             for (const i of menu.querySelectorAll('.dd-item')) i.classList.toggle('active', i.dataset.src === src.id);
-            if (src.controls) {
-                for (const b of $('ctrlPanel').querySelectorAll('[data-ctrl]'))
-                    b.classList.toggle('on', b.dataset.ctrl === src.controls);
-            }
         };
     }
 
@@ -479,8 +491,9 @@
         const vr = document.querySelector('[data-mode="vr"]'), ar = document.querySelector('[data-mode="ar"]');
         if (vr) { vr.disabled = !app?.supports('vr'); vr.textContent = m === 'vr' ? 'Exit VR' : 'VR'; }
         if (ar) { ar.disabled = !app?.supports('ar'); ar.style.display = app?.supports('ar') ? '' : 'none'; ar.textContent = m === 'ar' ? 'Exit AR' : 'AR'; }
-        $('resetBtn').style.display = m === 'pw' ? '' : 'none';
         const canShow = m === 'pw' || m === 'hw';
+        $('resetBtn').style.display = canShow ? '' : 'none';
+        $('camSwitch').style.display = canShow ? '' : 'none';
         $('ctrlPanel').classList.toggle('visible', canShow && ctrlPanelForced);
     }
 
@@ -509,24 +522,38 @@
     })();
 
     (async () => {
-        let app, disposeBar, overlay;
+        let app, disposeBar, overlay, sceneIndex = -1, syncSceneUI;
 
         const resetBar = () => {
             disposeBar?.();
-            disposeBar = app?.mode === 'pw' ? mountBar(app.player, $('barWrap')) : null;
+            disposeBar = app && (app.mode === 'pw' || app.mode === 'hw') ? mountBar(app, $('barWrap')) : null;
+        };
+
+        const loadScene = idx => {
+            if (!app || idx < 0 || idx >= sources.length) return;
+            sceneIndex = idx;
+            const src = sources[idx];
+            if (overlay) overlay.sceneIndex = idx;
+            syncSceneUI?.(src);
+            showLoader(firstReady);
+            track('streaming_loading');
+            maxSceneOpened = Math.max(maxSceneOpened, idx + 1);
+            void app.open(src);
+            syncCameraCtrl(app.camera.mode);
         };
 
         try {
+            const boundary = new BoundaryRenderer(THREE);
             try { overlay = new XROverlay(THREE); } catch {}
+            if (overlay) overlay.onBoundaryToggle = v => boundary.setVisible(v);
             await loadSources();
 
             app = await GraciaApp.create(
-                opts => GraciaModule({ ...opts, print: console.log, printErr: console.error }),
+                Player,
                 {
                     container: $('canvasWrap'),
-                    overlay,
-                    boundaryRenderer: new BoundaryRenderer(THREE),
-                    mode: params.get('mode') || 'pw',
+                    backend: params.get('mode') === 'hw' ? 'hybrid' : 'pure',
+                    plugins: [new SceneManipulator(), boundary, overlay],
                 }
             );
             if (app.player.buildUnixTime) {
@@ -543,6 +570,15 @@
                 if (isMuted) app.disableAudio(); else app.enableAudio();
                 track('streaming_launch_success', { source: 'vega' });
             };
+            app.onError = err => {
+                hideLoader();
+                showError(err?.message || 'Failed to load scene');
+            };
+            app.onEnded = src => {
+                if (src?.autoSwitchToNext && sources.length > 1) {
+                    loadScene((sceneIndex + 1) % sources.length);
+                }
+            };
             app.onModeChange = () => { activeMode = app.mode; isMuted = !app.audioEnabled; resetBar(); syncUI(app); };
 
             app.onFrame = () => {
@@ -552,15 +588,16 @@
                 }
             };
 
-            initDropdown(app);
+            syncSceneUI = initDropdown(loadScene);
 
-            $('ctrlPanel').onclick = e => {
+            const onCtrlClick = e => {
                 const btn = e.target.closest('[data-ctrl]');
                 if (!btn || !app) return;
-                app.setControls(btn.dataset.ctrl);
-                for (const b of $('ctrlPanel').querySelectorAll('[data-ctrl]'))
-                    b.classList.toggle('on', b === btn);
+                app.camera.setMode(btn.dataset.ctrl);
+                syncCameraCtrl(app.camera.mode);
             };
+            $('camSwitch').onclick = onCtrlClick;
+            $('ctrlPanel').onclick = onCtrlClick;
 
             const toggleCtrlPanel = () => { ctrlPanelForced = !ctrlPanelForced; syncUI(app); };
 
@@ -574,13 +611,13 @@
             });
 
             $('resetBtn').onclick = () => {
-                if (!app || app.mode !== 'pw') return;
+                if (!app || (app.mode !== 'pw' && app.mode !== 'hw')) return;
                 track('streaming_reset_clicked');
-                const src = sources[app.sceneIndex];
+                const src = sources[sceneIndex];
                 if (src?.initialTransform) {
                     app.setInitialTransform(src.initialTransform);
                 } else {
-                    app.camera?.reset();
+                    app.camera.reset();
                 }
             };
 
@@ -589,7 +626,7 @@
                     let handles;
                     try {
                         handles = await showOpenFilePicker({
-                            types: [{ description: 'Volumetric video', accept: { 'application/octet-stream': ['.mint', '.sog'] } }],
+                            types: [{ description: 'Volumetric video', accept: { 'application/octet-stream': ['.mint', '.sog', '.grv'] } }],
                         });
                     } catch { return; }
                     const handle = handles[0];
@@ -600,7 +637,7 @@
                         const f = await handle.getFile();
                         app.open({ file: f, type: 'static' });
                     } else {
-                        app.open({ localFile: handle });
+                        app.open({ localFile: handle, ...(name.endsWith('.grv') && { type: 'grv' }) });
                     }
                 } else {
                     $('fileInput').click();
@@ -612,19 +649,12 @@
                 $('srcToggle').textContent = f.name;
                 showLoader(firstReady);
                 const isSog = f.name.endsWith('.sog');
-                app.open(isSog ? { file: f, type: 'static' } : { file: f });
+                app.open(isSog ? { file: f, type: 'static' } : { file: f, ...(f.name.endsWith('.grv') && { type: 'grv' }) });
             };
 
-            const origLoadScene = app.loadScene.bind(app);
-            app.loadScene = idx => {
-                showLoader(firstReady);
-                track('streaming_loading');
-                maxSceneOpened = Math.max(maxSceneOpened, idx + 1);
-                origLoadScene(idx);
-            };
-
-            app.sources = sources;
             if (overlay) {
+                overlay.sources = sources;
+                overlay.onSceneChange = idx => loadScene(idx);
                 overlay.bannerText = 'EARLY BETA, 80+ MBPS INTERNET SPEED REQUIRED';
                 const EVT_MAP = {
                     play_pause:   d => d?.playing ? 'streaming_play_clicked' : 'streaming_pause_clicked',
@@ -643,16 +673,28 @@
             document.addEventListener('click', async e => {
                 const b = e.target.closest('[data-mode]');
                 if (!b || b.disabled || !app) return;
-                const targetMode = b.dataset.mode === app.mode ? app.fallbackMode : b.dataset.mode;
-                if (targetMode === 'vr' || targetMode === 'ar') track('player_streaming_launch_in_vr_clicked');
-                try { await app.setMode(targetMode); }
-                catch (err) { console.error('Mode switch:', err); showError('Could not switch mode, please try again later'); }
+                const req = b.dataset.mode;
+                try {
+                    if (req === 'vr' || req === 'ar') {
+                        if (app.mode === req) await app.exitXR();
+                        else {
+                            track('player_streaming_launch_in_vr_clicked');
+                            if (app.xr) await app.exitXR();
+                            await app.enterXR(req);
+                        }
+                    } else if (app.xr) {
+                        await app.exitXR();
+                    }
+                } catch (err) {
+                    console.error('Mode switch:', err);
+                    showError('Could not switch mode, please try again later');
+                }
             });
 
             addEventListener('beforeunload', () => { endSession(); amp?.flush(); });
 
             app.start(); resetBar(); syncUI(app);
-            if (sources.length > 0) app.loadScene(0);
+            if (sources.length > 0) loadScene(0);
         } catch (e) {
             console.error('Fatal:', e);
             track('streaming_launch_failed', { errorType: e?.name, errorMessage: e?.message });

@@ -6,7 +6,7 @@
     <title>Gracia Three.js</title>
     <script type="importmap">{ "imports": {
         "@gracia/web-sdk/aio": "/dist/GraciaAIO.__SDK_HASH__.js",
-        "@gracia/web-sdk/wasm": "/dist/GraciaWebCore.__WASM_HASH__.js"
+        "@gracia/web-sdk/wasm": "/dist/GraciaWebPlayer.__WASM_HASH__.js"
     } }</script>
     <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
@@ -122,7 +122,7 @@
                 </div>
                 <div class="divider"></div>
                 <button type="button" class="btn" id="fileBtn">Open file&hellip;</button>
-                <input type="file" id="fileInput" accept=".mint" style="display:none">
+                <input type="file" id="fileInput" accept=".mint,.grv" style="display:none">
             </div>
             <div class="panel">
                 <span class="lbl">Scene</span>
@@ -140,6 +140,13 @@
                 <button type="button" class="btn" id="gizRotate">E</button>
                 <button type="button" class="btn" id="gizScale">R</button>
             </div>
+            <div class="panel">
+                <span class="lbl">XR</span>
+                <button type="button" class="btn" id="btnVR" disabled>VR</button>
+                <button type="button" class="btn" id="btnAR" disabled>AR</button>
+                <div class="divider"></div>
+                <button type="button" class="btn on" id="btnXrApi" title="Switch between automatic SplatsMesh stereo and explicit player.frame() / renderView()">Auto</button>
+            </div>
             <div class="spacer"></div>
         </div>
         <div class="bot">
@@ -152,10 +159,10 @@
     <a class="ph-credit" href="https://polyhaven.com" target="_blank" rel="noopener">HDRI assets by Poly Haven</a>
 
     <script type="module">
-    import { buildApiSources, envCoefsFromSH27, GraciaPlayer, HDRLoader, LightProbeGenerator, loadGraciaModule, OrbitControls, Sky, 
+    import { buildApiSources, ExternalAudio, HDRLoader, LightProbeGenerator, loadGraciaPlayer, OrbitControls, Sky,
              SplatsMesh, Stats, THREE, TransformControls } from '@gracia/web-sdk/aio';
 
-    const GraciaModule = await loadGraciaModule();
+    const Player = await loadGraciaPlayer();
 
     const $ = id => document.getElementById(id);
     const mk = (tag, cls, par) => { const e = document.createElement(tag); if (cls) e.className = cls; par?.appendChild(e); return e; };
@@ -171,6 +178,8 @@
     renderer.debug.checkShaderErrors = false;
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFShadowMap;
+    renderer.xr.enabled = true;
+    renderer.xr.setReferenceSpaceType('local-floor');
     document.body.prepend(renderer.domElement);
 
     const stats = new Stats();
@@ -179,8 +188,11 @@
 
     const scene = new THREE.Scene();
 
+    const cameraRig = new THREE.Group();
+    scene.add(cameraRig);
     const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.05, 10000);
     camera.position.set(0, 1.2, 2.8);
+    cameraRig.add(camera);
 
     const orbit = new OrbitControls(camera, renderer.domElement);
     orbit.enableDamping = true; orbit.dampingFactor = 0.08;
@@ -308,7 +320,12 @@
     refMaterials.push(pedestal.material, chromeSphere.material, matteSphere.material,
         torusKnot.material, box.material, ground.material);
 
-    addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
+    addEventListener('resize', () => {
+        if (renderer.xr.isPresenting) return;
+        camera.aspect = innerWidth / innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(innerWidth, innerHeight);
+    });
 
     /* ── Transform gizmo ─────────────────────────── */
 
@@ -321,15 +338,81 @@
 
     const SPLAT_DEFAULTS = { pos: [0, -0.7, 0.9], scl: 0.5 };
     let splats = null;
+    let audio = null;
+    let defaultOnBeforeRender = null;
+    let xrApiMode = 'auto';
+    let lastPerViewFrame = null;
+    const _pvVp = new THREE.Vector4();
+    const _pvScissor = new THREE.Vector4();
+
+    function perViewOnBeforeRender(ren, _scn, cam) {
+        const gl = ren.getContext();
+        const xr = ren.xr;
+        const xrCam = xr?.isPresenting ? xr.getCamera() : null;
+        const cams = xrCam?.cameras;
+        const eye = Array.isArray(cams) ? cams.indexOf(cam) : 0;
+        const stereo = xr?.isPresenting && cams?.length >= 2 && eye >= 0;
+        const vp = stereo && cam.viewport
+            ? [cam.viewport.x, cam.viewport.y, cam.viewport.z, cam.viewport.w]
+            : gl.getParameter(gl.VIEWPORT);
+        if (!vp || !vp[2] || !vp[3]) return;
+        const rt = ren.getRenderTarget();
+        const face = ren.getActiveCubeFace();
+        const mip = ren.getActiveMipmapLevel();
+        const scissor = gl.isEnabled(gl.SCISSOR_TEST) ? gl.getParameter(gl.SCISSOR_BOX) : null;
+        splats.updateWorldMatrix(true, false);
+        const p = splats.player;
+        const renderFrame = ren.info?.render?.frame;
+        const frameToken = stereo ? (renderFrame != null ? renderFrame : (xr.getFrame?.() ?? null)) : null;
+        const firstEye = !(stereo && (frameToken !== null ? lastPerViewFrame === frameToken : eye > 0));
+        if (firstEye) {
+            lastPerViewFrame = frameToken;
+            if (!xr?.isPresenting) cam.updateMatrixWorld();
+            const listener = (xrCam ?? cam).matrixWorld.elements;
+            audio?.setSourcePose(splats.matrixWorld.elements);
+            audio?.setListenerPose(listener);
+            p.frame({
+                camera: { pose: cam.matrixWorld.elements, projection: cam.projectionMatrix.elements },
+                model: splats.matrixWorld.elements,
+                listener,
+                viewport: vp,
+                eye: Math.max(0, eye),
+                mesh: splats.enableMesh,
+            });
+        } else {
+            p.renderView({
+                camera: { pose: cam.matrixWorld.elements, projection: cam.projectionMatrix.elements },
+                viewport: vp,
+                eye: Math.max(0, eye),
+                mesh: splats.enableMesh,
+            });
+        }
+        ren.resetState();
+        if (rt) ren.setRenderTarget(rt, face, mip);
+        ren.state.viewport(_pvVp.set(vp[0], vp[1], vp[2], vp[3]));
+        if (scissor) {
+            ren.state.scissor(_pvScissor.set(scissor[0], scissor[1], scissor[2], scissor[3]));
+            ren.state.setScissorTest(true);
+        }
+    }
+
+    function applyXrApiMode() {
+        if (!splats) return;
+        lastPerViewFrame = null;
+        splats.onBeforeRender = xrApiMode === 'per-view' ? perViewOnBeforeRender : defaultOnBeforeRender;
+    }
 
     async function initGracia() {
         if (!navigator.gpu) throw new Error('WebGPU not available');
-        const player = await GraciaPlayer.create(
-            opts => GraciaModule({ ...opts, print: console.log, printErr: console.error }),
-            { gl: renderer.getContext(), backend: 'hybrid' },
-        );
+        const gl = renderer.getContext();
+        await gl.makeXRCompatible?.().catch(() => {});
+        const device = await Player.requestDevice();
+        const player = await Player.create({ device, gl, path: 'hybrid' });
+        audio = new ExternalAudio().attach(player);
         splats = new SplatsMesh(player);
         splats.enableMesh = true;
+        defaultOnBeforeRender = splats.onBeforeRender;
+        applyXrApiMode();
         scene.add(splats);
         gizmo.attach(splats);
     }
@@ -381,9 +464,11 @@
         for (const s of sources) Object.assign(mk('button', 'dd-item', $('srcMenu')), { textContent: s.label }).dataset.src = s.id;
     }
 
-    function openSource(src) {
+    async function openSource(src) {
         if (!splats) return;
-        const p = splats.player; p.close();
+        const p = splats.player;
+        p.clear();
+        audio?.unload();
 
         const tf = src.initialTransform;
         if (tf) {
@@ -399,9 +484,9 @@
             splats.scale.set(1, 1, 1);
         }
 
-        p.open(src);
+        await p.add(src);
         p.play();
-        if (src.audio) splats.setAudio(src.audio);
+        if (src.audio) void audio?.load(src.audio);
         if (probeOn) applyProbe();
     }
 
@@ -422,13 +507,13 @@
                 let handles;
                 try {
                     handles = await showOpenFilePicker({
-                        types: [{ description: 'Volumetric video', accept: { 'application/octet-stream': ['.mint'] } }],
+                        types: [{ description: 'Volumetric video', accept: { 'application/octet-stream': ['.mint', '.grv'] } }],
                     });
                 } catch { return; }
                 const handle = handles[0];
                 $('srcToggle').textContent = handle.name;
                 for (const i of menu.querySelectorAll('.dd-item')) i.classList.remove('active');
-                openSource({ localFile: handle });
+                openSource(handle.name.toLowerCase().endsWith('.grv') ? { type: 'grv', localFile: handle } : { localFile: handle });
             } else {
                 $('fileInput').click();
             }
@@ -438,7 +523,7 @@
             e.target.value = '';
             $('srcToggle').textContent = f.name;
             for (const i of menu.querySelectorAll('.dd-item')) i.classList.remove('active');
-            openSource({ file: f });
+            openSource(f.name.toLowerCase().endsWith('.grv') ? { type: 'grv', file: f } : { file: f });
         };
     }
 
@@ -462,7 +547,7 @@
             btn.innerHTML = `<span style="color:#fff;font-size:${sz}px${ml}${anim}">${ICO[s]}</span>`;
         }
         icon('play');
-        btn.onclick = () => { if (!splats) return; const p = splats.player; p.isPlaying ? p.pause() : p.play(); };
+        btn.onclick = () => { if (!splats) return; const p = splats.player; p.clock.playing ? p.pause() : p.play(); };
 
         track.onpointerdown = e => { e.preventDefault(); drag = true; track.setPointerCapture(e.pointerId); pos(pct(e)); splats?.player.seek(pct(e) * dur()); };
         track.onpointermove = e => { if (!drag) return; pos(pct(e)); splats?.player.seek(pct(e) * dur()); };
@@ -472,8 +557,8 @@
         return () => {
             if (!splats) return;
             const p = splats.player;
-            icon(p.isBuffering ? 'spin' : p.isPlaying ? 'pause' : 'play');
-            const c = p.currentTime, d = dur();
+            icon(p.isBuffering ? 'spin' : p.clock.playing ? 'pause' : 'play');
+            const c = p.clock.time, d = dur();
             if (!drag && d > 0) pos(clamp(c / d));
             time.textContent = `${fmt(c)} / ${fmt(d)}`;
         };
@@ -619,9 +704,96 @@
         const lightDir = (!p.useSky && !p.useHDRI)
             ? dir.getWorldDirection(_lightDir)
             : null;
-        splats.player.setEnvLighting(envCoefsFromSH27(probe.sh.toArray(), lightDir), 1.0);
+        splats.player.setEnvLighting(Player.envCoefsFromSH(probe.sh.toArray(), lightDir), 1.0);
     }
     $('toggleProbe').onclick = () => { probeOn = !probeOn; $('toggleProbe').classList.toggle('on', probeOn); applyProbe(); };
+
+    /* ── WebXR (VR / AR via Three.js WebXRManager) ── */
+
+    let activeXrSession = null;
+    let activeXrMode = null;
+    let savedArState = null;
+
+    async function initXR() {
+        const vrBtn = $('btnVR'), arBtn = $('btnAR'), apiBtn = $('btnXrApi');
+        apiBtn.onclick = () => {
+            xrApiMode = xrApiMode === 'auto' ? 'per-view' : 'auto';
+            apiBtn.textContent = xrApiMode === 'auto' ? 'Auto' : 'Per-View';
+            apiBtn.classList.toggle('on', xrApiMode === 'auto');
+            applyXrApiMode();
+        };
+
+        if (!navigator.xr) return;
+        const [vrOk, arOk] = await Promise.all([
+            navigator.xr.isSessionSupported('immersive-vr').catch(() => false),
+            navigator.xr.isSessionSupported('immersive-ar').catch(() => false),
+        ]);
+        vrBtn.disabled = !vrOk;
+        arBtn.disabled = !arOk;
+
+        const updateButtons = () => {
+            vrBtn.classList.toggle('active', activeXrMode === 'immersive-vr');
+            arBtn.classList.toggle('active', activeXrMode === 'immersive-ar');
+            vrBtn.textContent = activeXrMode === 'immersive-vr' ? 'Exit VR' : 'VR';
+            arBtn.textContent = activeXrMode === 'immersive-ar' ? 'Exit AR' : 'AR';
+        };
+
+        async function toggleSession(mode) {
+            if (activeXrSession) {
+                await activeXrSession.end();
+                return;
+            }
+            audio?.enable();
+            await renderer.getContext().makeXRCompatible?.();
+            const session = await navigator.xr.requestSession(mode, {
+                optionalFeatures: ['local-floor', 'bounded-floor', 'hand-tracking', 'layers'],
+            });
+            activeXrSession = session;
+            activeXrMode = mode;
+            gizmo.enabled = false;
+            gizmo.getHelper().visible = false;
+            orbit.enabled = false;
+            cameraRig.position.set(0, 0, 2.2);
+            cameraRig.updateMatrixWorld(true);
+
+            if (mode === 'immersive-ar') {
+                savedArState = { background: scene.background, fog: scene.fog, ground: ground.visible };
+                scene.background = null;
+                scene.fog = null;
+                ground.visible = false;
+                renderer.setClearColor(0x000000, 0);
+            }
+
+            session.addEventListener('end', () => {
+                if (savedArState) {
+                    scene.background = savedArState.background;
+                    scene.fog = savedArState.fog;
+                    ground.visible = savedArState.ground;
+                    savedArState = null;
+                }
+                cameraRig.position.set(0, 0, 0);
+                cameraRig.updateMatrixWorld(true);
+                gizmo.enabled = true;
+                gizmo.getHelper().visible = true;
+                orbit.enabled = true;
+                activeXrSession = null;
+                activeXrMode = null;
+                lastPerViewFrame = null;
+                updateButtons();
+            });
+
+            try {
+                await renderer.xr.setSession(session);
+            } catch (e) {
+                await session.end().catch(() => {});
+                throw e;
+            }
+            updateButtons();
+        }
+
+        vrBtn.onclick = () => toggleSession('immersive-vr').catch(console.error);
+        arBtn.onclick = () => toggleSession('immersive-ar').catch(console.error);
+    }
 
     /* ── Render loop ─────────────────────────────── */
 
@@ -629,12 +801,16 @@
     let tickBar;
 
     function animate() {
-        requestAnimationFrame(animate);
         stats.begin();
         timer.update();
         const dt = timer.getDelta();
-        orbit.update();
+        if (!renderer.xr.isPresenting) orbit.update();
         torusKnot.rotation.x += dt * 0.5; torusKnot.rotation.y += dt * 0.3;
+        if (splats && audio) {
+            const listenerCam = renderer.xr.isPresenting ? renderer.xr.getCamera() : camera;
+            audio.setSourcePose(splats.matrixWorld.elements);
+            audio.setListenerPose(listenerCam.matrixWorld.elements);
+        }
         renderer.render(scene, camera);
         tickBar?.();
 
@@ -649,9 +825,10 @@
             tickBar = mountBar($('barWrap'));
             await Promise.all(HDRI_PRESETS.map(n => loadHDRI(SCENE_PRESETS[n].url)));
             await initGracia();
+            await initXR();
             await applyScenePreset('golden');
             applyProbe();
-            animate();
+            renderer.setAnimationLoop(animate);
         } catch (e) { console.error(e); }
     })();
     </script>

@@ -1,6 +1,13 @@
 {
     "sources": [
         {
+            "id": "direct-doctor-karl-grv",
+            "label": "Direct (GRV): Doctor Karl (30s)",
+            "displayName": "Doctor Karl (30s)",
+            "type": "grv",
+            "url": "https://gstatic.gracia.ai/demo/doctor_karl_overlapped_30s.grv"
+        },
+        {
             "id": "direct-fashion-1724",
             "label": "Direct: Vivid & Translucent (1724)",
             "displayName": "Vivid & Translucent",

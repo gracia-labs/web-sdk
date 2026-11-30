@@ -6,7 +6,7 @@
     <title>Gracia Player</title>
     <script type="importmap">{ "imports": {
         "@gracia/web-sdk/aio": "/dist/GraciaAIO.__SDK_HASH__.js",
-        "@gracia/web-sdk/wasm": "/dist/GraciaWebCore.__WASM_HASH__.js"
+        "@gracia/web-sdk/wasm": "/dist/GraciaWebPlayer.__WASM_HASH__.js"
     } }</script>
     <style>
         *, *::before, *::after { box-sizing: border-box; }
@@ -15,7 +15,7 @@
         #player { position: fixed; top: 0; left: 0; right: 0; bottom: 0; }
         .page-status {
             position: fixed;
-            top: 16px;
+            top: 74px;
             left: 50%;
             z-index: 50;
             max-width: min(420px, calc(100vw - 32px));
@@ -35,10 +35,65 @@
             color: rgba(255,255,255,.92);
         }
         .page-status[hidden] { display: none; }
+        .backend-switch-wrap {
+            position: fixed;
+            top: 16px;
+            left: 50%;
+            z-index: 20;
+            transform: translateX(-50%);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 4px;
+            pointer-events: none;
+        }
+        .backend-switch-wrap[hidden] { display: none; }
+        .backend-switch {
+            display: inline-flex;
+            padding: 3px;
+            gap: 2px;
+            border: 1px solid rgba(255,255,255,.12);
+            border-radius: 999px;
+            background: rgba(24,26,30,.72);
+            backdrop-filter: blur(12px);
+            box-shadow: 0 4px 20px rgba(0,0,0,.28);
+            pointer-events: auto;
+        }
+        .backend-note {
+            font: 400 11px/1.2 system-ui, sans-serif;
+            color: rgba(233,242,255,.55);
+            text-shadow: 0 1px 4px rgba(0,0,0,.75);
+            white-space: nowrap;
+        }
+        .backend-switch-wrap[data-active="hw"] .backend-note {
+            color: rgba(233,242,255,.82);
+        }
+        .backend-switch button {
+            border: 0;
+            border-radius: 999px;
+            padding: 5px 12px;
+            background: transparent;
+            color: rgba(233,242,255,.65);
+            font: 600 12px/1.2 system-ui, sans-serif;
+            cursor: pointer;
+            transition: background .15s, color .15s;
+        }
+        .backend-switch button:hover { color: #fff; }
+        .backend-switch button[aria-pressed="true"] {
+            background: rgba(255,255,255,.16);
+            color: #fff;
+        }
     </style>
 </head>
 <body>
     <div id="player"></div>
+    <div id="backendSwitch" class="backend-switch-wrap" data-active="pw">
+        <div class="backend-switch" role="group" aria-label="Renderer backend">
+            <button type="button" data-backend="pw" aria-pressed="true">WebGPU</button>
+            <button type="button" data-backend="hw" aria-pressed="false" title="WebGL supports up to 512k splats">WebGL</button>
+        </div>
+        <span class="backend-note">WebGL supports up to 512k splats</span>
+    </div>
     <div id="status" class="page-status" hidden></div>
 
     <script type="module">
@@ -52,6 +107,9 @@
 
         const root = document.getElementById('player');
         const status = document.getElementById('status');
+        const backendSwitch = document.getElementById('backendSwitch');
+        const params = new URLSearchParams(location.search);
+        const initialBackend = params.get('backend') === 'webgl' || params.get('mode') === 'hw' ? 'hw' : 'pw';
 
         const localFilesEnabled = !DEMO_DOMAIN;
 
@@ -71,7 +129,7 @@
         }
 
         let loadedSources = [];
-        let cameraControlsEnabled = false;
+        let cameraControlsEnabled = true;
         let currentSource = null;
         let activeMode = 'pw';
         let firstReady = false;
@@ -130,12 +188,23 @@
             });
         };
 
+        const syncBackendUI = (mode) => {
+            const isXR = mode === 'vr' || mode === 'ar';
+            backendSwitch.hidden = isXR;
+            if (isXR) return;
+            backendSwitch.dataset.active = mode;
+            for (const btn of backendSwitch.querySelectorAll('button')) {
+                btn.setAttribute('aria-pressed', String(btn.dataset.backend === mode));
+            }
+        };
+
         const syncMode = (mode) => {
             if (!mode || mode === activeMode) return;
-            if ((mode === 'vr' || mode === 'ar') && activeMode === 'pw') {
+            if ((mode === 'vr' || mode === 'ar') && (activeMode === 'pw' || activeMode === 'hw')) {
                 track('player_streaming_launch_in_vr_clicked');
             }
             activeMode = mode;
+            syncBackendUI(mode);
         };
 
         const baseProps = () => ({
@@ -147,10 +216,14 @@
             cameraControls: cameraControlsEnabled,
             style: { borderRadius: 0 },
             onReady: () => {
-                if (!firstReady) sessionStartTime = Date.now();
+                if (!firstReady) {
+                    sessionStartTime = Date.now();
+                    if (initialBackend === 'hw') void player.player?.setMode('hw');
+                }
                 firstReady = true;
                 track('streaming_launch_success', { source: 'vega' });
             },
+            onModeChange: (mode) => syncMode(mode),
             onSceneChange: (source, index) => {
                 currentSource = source;
                 maxSceneOpened = Math.max(maxSceneOpened, index + 1);
@@ -168,6 +241,13 @@
 
         const player = mountGraciaPlayer(root, { ...baseProps(), sources: [] });
         const applyProps = () => player.update(baseProps());
+
+        backendSwitch.addEventListener('click', (event) => {
+            const btn = event.target.closest('button[data-backend]');
+            if (!btn) return;
+            const target = btn.dataset.backend;
+            void player.player?.setMode(target).catch((err) => showStatus(formatError(err), 'error'));
+        });
 
         const isTextInputTarget = (target) => {
             if (!(target instanceof HTMLElement)) return false;
