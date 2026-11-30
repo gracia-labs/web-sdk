@@ -1,0 +1,966 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='6' fill='%236ea8ff'/%3E%3C/svg%3E">
+    <title>Gracia 8th Wall AR</title>
+    <script type="importmap">{ "imports": {
+        "@gracia/web-sdk/aio": "/dist/GraciaAIO.__SDK_HASH__.js",
+        "@gracia/web-sdk/wasm": "/dist/GraciaWebPlayer.__WASM_HASH__.js"
+    } }</script>
+    <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { height: 100%; overflow: hidden; background: #000; color: #fff; touch-action: none; }
+    body {
+        font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+        --dim: rgba(255,255,255,.45); --mid: rgba(255,255,255,.72);
+        --hi: #fff; --sh: 0 1px 3px rgba(0,0,0,.75);
+        --glass: rgba(16,16,20,.72); --glass-border: rgba(255,255,255,.12);
+        --hover: rgba(255,255,255,.1); --accent: #6ea8ff;
+        --panel-r: 10px;
+    }
+    #camerafeed {
+        position: fixed; inset: 0;
+        width: 100% !important; height: 100% !important;
+        display: block; z-index: 1; touch-action: none;
+    }
+
+    /* start / status overlay */
+    .gate {
+        position: fixed; inset: 0; z-index: 40;
+        display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px;
+        padding: 24px; text-align: center;
+        background: radial-gradient(circle at 50% 35%, rgba(30,42,72,.88), rgba(8,10,16,.96));
+        backdrop-filter: blur(16px);
+        transition: opacity .25s ease;
+    }
+    .gate.hidden { opacity: 0; pointer-events: none; }
+    .gate h1 { font: 700 22px/1.2 inherit; letter-spacing: -.02em; }
+    .gate p { max-width: 360px; font: 400 13px/1.5 inherit; color: var(--mid); }
+    .gate-btn {
+        padding: 12px 28px; border: 1px solid rgba(110,168,255,.5); border-radius: 999px;
+        background: linear-gradient(135deg, #4b83ff, #2c5ce0); color: #fff;
+        font: 600 14px/1 inherit; cursor: pointer;
+        box-shadow: 0 8px 28px rgba(44,92,224,.45);
+        transition: transform .12s, opacity .15s;
+    }
+    .gate-btn:active { transform: scale(.97); }
+    .gate-btn:disabled { opacity: .45; cursor: not-allowed; }
+    .gate-err { color: #ff8a8a; font: 500 12px/1.4 inherit; max-width: 360px; display: none; }
+    .gate-err.show { display: block; }
+    .gate-sub { font: 500 11px/1.4 inherit; color: var(--dim); }
+
+    /* HUD overlay */
+    .ov {
+        position: fixed; inset: 0; z-index: 10; pointer-events: none;
+        display: flex; flex-direction: column; justify-content: space-between;
+        padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+    }
+    .ov > * { pointer-events: auto; }
+    .top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; flex-wrap: nowrap; }
+    .top-left { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-width: 0; }
+    .bot { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+    .hint {
+        padding: 5px 12px; border-radius: 999px;
+        background: rgba(12,12,16,.65); border: 1px solid var(--glass-border);
+        color: var(--mid); font: 500 11px/1.2 inherit; text-shadow: var(--sh);
+        pointer-events: none; transition: opacity .35s;
+    }
+    .hint.fade { opacity: 0; }
+
+    /* glass panels */
+    .panel {
+        display: flex; align-items: center; gap: 6px; padding: 6px 9px;
+        background: var(--glass); backdrop-filter: blur(18px) saturate(1.4);
+        border: 1px solid var(--glass-border); border-radius: var(--panel-r);
+        box-shadow: 0 4px 20px rgba(0,0,0,.4), inset 0 1px 0 rgba(255,255,255,.05);
+    }
+    .divider { width: 1px; height: 18px; background: var(--glass-border); margin: 0 2px; flex-shrink: 0; }
+
+    /* buttons */
+    .btn {
+        padding: 5px 10px; border: 0; border-radius: 6px;
+        background: transparent; color: var(--mid); cursor: pointer;
+        font: 600 11px/1.1 inherit; white-space: nowrap;
+        text-shadow: var(--sh); transition: color .15s, background .15s;
+    }
+    .btn:hover:not(:disabled) { color: var(--hi); background: var(--hover); }
+    .btn:disabled { opacity: .25; cursor: not-allowed; }
+    .btn.on, .btn.active { color: var(--hi); background: rgba(110,168,255,.22); }
+
+    /* dropdowns */
+    .dropdown { position: relative; display: inline-block; }
+    .dd-toggle {
+        padding: 5px 22px 5px 9px; border: 1px solid var(--glass-border); border-radius: 6px;
+        background: rgba(255,255,255,.05); color: var(--hi); cursor: pointer;
+        font: 600 11px/1.1 inherit; white-space: nowrap; text-shadow: var(--sh);
+        max-width: 170px; overflow: hidden; text-overflow: ellipsis;
+        appearance: none;
+    }
+    .dd-toggle::after {
+        content: ''; position: absolute; right: 8px; top: 50%; transform: translateY(-50%);
+        border: 3.5px solid transparent; border-top: 3.5px solid var(--dim); transition: transform .15s;
+    }
+    .dropdown.open .dd-toggle::after { transform: translateY(-50%) rotate(180deg); }
+    .dd-menu {
+        display: none; position: absolute; top: calc(100% + 6px); left: 0; z-index: 30;
+        min-width: 210px; max-height: 52vh; overflow-y: auto;
+        border: 1px solid rgba(255,255,255,.12); border-radius: 8px;
+        background: rgba(14,14,18,.95); backdrop-filter: blur(20px);
+        box-shadow: 0 10px 32px rgba(0,0,0,.6); padding: 4px;
+    }
+    .dropdown.open .dd-menu { display: block; }
+    .dd-item {
+        display: block; width: 100%; padding: 8px 11px; border: 0; border-radius: 5px;
+        background: 0; color: var(--mid); cursor: pointer;
+        font: 500 11px/1.3 inherit; text-align: left; white-space: nowrap;
+        overflow: hidden; text-overflow: ellipsis;
+    }
+    .dd-item:hover { background: var(--hover); color: var(--hi); }
+    .dd-item.active { color: var(--hi); background: rgba(110,168,255,.18); }
+
+    /* perf HUD */
+    .perf {
+        flex-direction: column; align-items: stretch; gap: 4px;
+        min-width: 118px; cursor: pointer; user-select: none;
+    }
+    .perf-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+    .perf-fps { font: 700 13px/1 ui-monospace, SFMono-Regular, Menlo, monospace; color: #7ef29d; }
+    .perf-fps.warn { color: #ffd166; }
+    .perf-fps.bad { color: #ff6b6b; }
+    .perf-ms { font: 500 10px/1 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--mid); }
+    .perf-details {
+        display: none; flex-direction: column; gap: 2px; padding-top: 4px; margin-top: 2px;
+        border-top: 1px solid var(--glass-border);
+        font: 500 10px/1.35 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--mid);
+    }
+    .perf.open .perf-details { display: flex; }
+    .perf-row { display: flex; justify-content: space-between; gap: 10px; }
+    .perf-val { color: var(--hi); }
+
+    /* playback bar */
+    .vb { display: flex; align-items: center; gap: 8px; padding: 2px 0; width: 100%; }
+    .vb-btn {
+        width: 30px; min-width: 30px; height: 30px; border: 0; border-radius: 50%;
+        background: rgba(255,255,255,.14); cursor: pointer;
+        display: flex; align-items: center; justify-content: center;
+        color: #fff; font-size: 13px; transition: background .15s;
+    }
+    .vb-btn:hover { background: rgba(255,255,255,.24); }
+    .vb-track { flex: 1; height: 4px; background: rgba(255,255,255,.14); border-radius: 2px; position: relative; cursor: pointer; }
+    .vb-fill { position: absolute; inset: 0 auto 0 0; border-radius: 2px; background: rgba(255,255,255,.55); width: 0; pointer-events: none; }
+    .vb-thumb { position: absolute; top: 50%; width: 12px; height: 12px; background: #fff; border-radius: 50%; transform: translate(-50%,-50%); left: 0; box-shadow: 0 1px 6px #0009; }
+    .vb-time { color: var(--mid); font: 500 10px/1 ui-monospace, monospace; min-width: 64px; text-align: right; text-shadow: var(--sh); }
+    .bar-panel { width: min(500px, calc(100% - 16px)); }
+
+    @media (max-width: 640px) {
+        .panel { padding: 5px 7px; gap: 4px; }
+        .btn { padding: 4px 7px; font-size: 10px; }
+        .dd-toggle { padding: 4px 18px 4px 7px; font-size: 10px; max-width: 132px; }
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    </style>
+    <script src="https://cdn.jsdelivr.net/npm/@8thwall/engine-binary@1/dist/xr.js" async crossorigin="anonymous" data-preload-chunks="slam"></script>
+</head>
+<body>
+    <canvas id="camerafeed"></canvas>
+
+    <div class="gate" id="gate">
+        <h1>Gracia 4DGS &times; 8th Wall AR</h1>
+        <p>Volumetric splat video rendered via Gracia Hybrid WebGL2 inside 8th Wall 6DoF SLAM World Tracking.</p>
+        <button type="button" class="gate-btn" id="startBtn">Start AR Camera</button>
+        <div class="gate-err" id="gateErr"></div>
+        <div class="gate-sub" id="gateSub">Loading 8th Wall SLAM engine&hellip;</div>
+    </div>
+
+    <div class="ov">
+        <div class="top">
+            <div class="top-left">
+                <div class="panel">
+                    <div class="dropdown" id="srcDD">
+                        <button type="button" class="dd-toggle" id="srcToggle">Source&hellip;</button>
+                        <div class="dd-menu" id="srcMenu"></div>
+                    </div>
+                    <div class="divider"></div>
+                    <button type="button" class="btn" id="fileBtn">File</button>
+                    <input type="file" id="fileInput" accept=".grv,.mint,.sog" style="display:none">
+                </div>
+                <div class="panel">
+                    <div class="dropdown" id="lightDD">
+                        <button type="button" class="dd-toggle" id="lightToggle">Light: Off</button>
+                        <div class="dd-menu" id="lightMenu"></div>
+                    </div>
+                    <button type="button" class="btn" id="shadowBtn" title="Toggle coarse-mesh ground shadow">Shadow</button>
+                    <div class="divider"></div>
+                    <button type="button" class="btn" id="recenterBtn">Recenter</button>
+                </div>
+            </div>
+            <div class="panel perf open" id="perfHud" title="Tap to toggle metrics">
+                <div class="perf-head">
+                    <span class="perf-fps" id="perfFps">-- fps</span>
+                    <span class="perf-ms" id="perfMs">-- ms</span>
+                </div>
+                <div class="perf-details">
+                    <div class="perf-row"><span>p95 / max</span><span class="perf-val" id="perfTail">--</span></div>
+                    <div class="perf-row"><span>stalls &gt;50ms</span><span class="perf-val" id="perfStalls">0</span></div>
+                    <div class="perf-row"><span>SLAM</span><span class="perf-val" id="perfSlam">--</span></div>
+                    <div class="perf-row"><span>Gracia</span><span class="perf-val" id="perfGracia">--</span></div>
+                    <div class="perf-row"><span>cut splats</span><span class="perf-val" id="perfCut">0</span></div>
+                    <div class="perf-row"><span>canvas</span><span class="perf-val" id="perfRes">--</span></div>
+                </div>
+            </div>
+        </div>
+
+        <div class="bot">
+            <div class="hint" id="hint">Tap floor to place &middot; Drag to rotate &middot; Pinch to scale</div>
+            <div class="panel bar-panel" id="barWrap"></div>
+        </div>
+    </div>
+
+    <script type="module">
+    import {
+        buildApiSources,
+        ENV_PRESETS,
+        ExternalAudio,
+        envCoefsFromPreset,
+        loadGraciaPlayer,
+        SplatsMesh,
+        THREE,
+    } from '@gracia/web-sdk/aio';
+
+    // XR8.Threejs reads global window.THREE.
+    window.THREE = { ...THREE };
+
+    const $ = (id) => document.getElementById(id);
+    const mk = (tag, cls, par) => {
+        const el = document.createElement(tag);
+        if (cls) el.className = cls;
+        par?.appendChild(el);
+        return el;
+    };
+    const clamp = (v, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, v));
+    const fmt = (t) => (!Number.isFinite(t) || t < 0) ? '0:00' : `${~~(t / 60)}:${String(~~t % 60).padStart(2, '0')}`;
+
+    const params = new URLSearchParams(location.search);
+    const MAX_DPR = Math.min(Math.max(Number(params.get('dpr')) || 2, 1), 3);
+
+    /* ── Preload Gracia Player & GPUDevice early ─── */
+
+    const playerClassPromise = loadGraciaPlayer();
+    const devicePromise = playerClassPromise.then((Player) =>
+        Player.requestDevice({
+            onError: (e) => console.error('[Gracia] WebGPU error:', e?.message ?? e),
+        }),
+    );
+
+    /* ── State ───────────────────────────────────── */
+
+    let xrStarted = false;
+    let xrSceneRef = null;
+    let anchor = null;
+    let reticle = null;
+    let shadowGround = null;
+    let dirLight = null;
+    let splats = null;
+    let audio = null;
+    let currentSource = null;
+    let needsFloorAlign = false;
+    let lightPreset = 'off';
+    let shadowOn = false;
+    let userPlaced = false;
+
+    const sources = [];
+
+    /* ── Performance telemetry ───────────────────── */
+
+    const WINDOW_SIZE = 120;
+    const perf = {
+        frameMs: new Float32Array(WINDOW_SIZE),
+        slamMs: new Float32Array(WINDOW_SIZE),
+        graciaMs: new Float32Array(WINDOW_SIZE),
+        idx: 0,
+        count: 0,
+        totalFrames: 0,
+        stalls50: 0,
+        stalls100: 0,
+        maxFrameMs: 0,
+        lastNow: 0,
+        slamStart: 0,
+        lastSlamMs: 0,
+        lastGraciaMs: 0,
+        lastUiUpdate: 0,
+        glRenderer: '',
+        fps: 0,
+        avgMs: 0,
+        p95Ms: 0,
+        avgSlamMs: 0,
+        avgGraciaMs: 0,
+    };
+
+    function recordFrame(now) {
+        if (perf.lastNow > 0) {
+            const dt = now - perf.lastNow;
+            perf.frameMs[perf.idx] = dt;
+            perf.slamMs[perf.idx] = perf.lastSlamMs;
+            perf.graciaMs[perf.idx] = perf.lastGraciaMs;
+            perf.idx = (perf.idx + 1) % WINDOW_SIZE;
+            if (perf.count < WINDOW_SIZE) perf.count++;
+            perf.totalFrames++;
+            if (dt > 50) perf.stalls50++;
+            if (dt > 100) perf.stalls100++;
+            if (dt > perf.maxFrameMs) perf.maxFrameMs = dt;
+        }
+        perf.lastNow = now;
+
+        if (now - perf.lastUiUpdate >= 250 && perf.count > 0) {
+            perf.lastUiUpdate = now;
+            const n = perf.count;
+            let sum = 0, sumS = 0, sumG = 0;
+            const sorted = [];
+            for (let i = 0; i < n; i++) {
+                const v = perf.frameMs[i];
+                sum += v;
+                sumS += perf.slamMs[i];
+                sumG += perf.graciaMs[i];
+                sorted.push(v);
+            }
+            sorted.sort((a, b) => a - b);
+            const avg = sum / n;
+            const p95 = sorted[Math.min(n - 1, Math.floor(n * 0.95))];
+            const fps = avg > 0 ? 1000 / avg : 0;
+            perf.fps = fps;
+            perf.avgMs = avg;
+            perf.p95Ms = p95;
+            perf.avgSlamMs = sumS / n;
+            perf.avgGraciaMs = sumG / n;
+
+            const fpsEl = $('perfFps');
+            fpsEl.textContent = `${fps.toFixed(0)} fps`;
+            fpsEl.className = `perf-fps${fps < 20 ? ' bad' : fps < 28 ? ' warn' : ''}`;
+            $('perfMs').textContent = `${avg.toFixed(1)} ms`;
+            $('perfTail').textContent = `${p95.toFixed(1)} / ${perf.maxFrameMs.toFixed(0)} ms`;
+            $('perfStalls').textContent = `${perf.stalls50} (${perf.stalls100} >100)`;
+            $('perfSlam').textContent = `${perf.avgSlamMs.toFixed(1)} ms`;
+            $('perfGracia').textContent = `${perf.avgGraciaMs.toFixed(1)} ms`;
+            $('perfCut').textContent = splats ? String(splats.player.cutSplats) : '0';
+            const c = $('camerafeed');
+            $('perfRes').textContent = `${c.width}x${c.height}`;
+        }
+    }
+
+    $('perfHud').onclick = () => $('perfHud').classList.toggle('open');
+
+    /* ── Sources ─────────────────────────────────── */
+
+    const MARKET = 'https://market.gracia.ai';
+    const DEMO_DOMAIN = '__DEMO_DOMAIN__';
+    const DEMO_URL = `/api/market/api/v1/demo${DEMO_DOMAIN ? `?domain=${DEMO_DOMAIN}` : ''}`;
+    const STREAMING_BASE = `${MARKET}/api/v1/streaming/content`;
+    const DEMO_TOKEN = 'eyJhbGciOiJIUzI1NiJ9.eyJpYXQiOjE3NzMyMjg4OTcsImV4cCI6MTg5NDM2MTY0MH0.U9kEeoph8JFV9zZ9ht7F7NAFpaLRIKRuMyFAYR9xqsw';
+
+    async function loadSources() {
+        const results = await Promise.allSettled([
+            (async () => {
+                const raw = (await (await fetch('/api/sources')).json()).sources ?? [];
+                const resolved = [];
+                for (const src of raw) {
+                    if (src.items?.length) resolved.push(...await buildApiSources(src.items, src.baseUrl));
+                    else resolved.push(src);
+                }
+                return resolved;
+            })(),
+            (async () => {
+                const demos = await (await fetch(DEMO_URL)).json();
+                return Promise.all(demos.map(async (d) => {
+                    const res = await fetch(`${STREAMING_BASE}/${d.streamingId}`, {
+                        headers: { 'X-VIEW-TOKEN': DEMO_TOKEN },
+                    });
+                    const { metadata, audioFileLink } = res.ok ? await res.json() : {};
+                    return {
+                        id: d.streamingId,
+                        label: d.label ?? metadata?.name ?? d.streamingId,
+                        url: `${STREAMING_BASE}/${d.streamingId}/`,
+                        token: DEMO_TOKEN,
+                        displayName: metadata?.name ?? undefined,
+                        audio: (audioFileLink && metadata?.withAudio !== false) ? audioFileLink : undefined,
+                        initialTransform: metadata?.initialSpawn ?? null,
+                    };
+                }));
+            })(),
+        ]);
+
+        const seen = new Set();
+        for (const r of results) {
+            if (r.status !== 'fulfilled') continue;
+            for (const s of r.value) {
+                const key = s.id ?? s.url;
+                if (seen.has(key)) continue;
+                seen.add(key);
+                sources.push(s);
+            }
+        }
+
+        const menu = $('srcMenu');
+        menu.innerHTML = '';
+        for (const s of sources) {
+            const btn = Object.assign(mk('button', 'dd-item', menu), { textContent: s.label });
+            btn.dataset.src = s.id;
+        }
+    }
+
+    async function openSource(src) {
+        currentSource = src;
+        if (!splats) return;
+        const p = splats.player;
+        p.clear();
+        audio?.unload();
+
+        splats.position.set(0, 0, 0);
+        splats.quaternion.identity();
+        splats.scale.set(1, 1, 1);
+
+        const tf = src.initialTransform;
+        if (tf) {
+            if (tf.rotation) splats.quaternion.set(tf.rotation.x, tf.rotation.y, tf.rotation.z, tf.rotation.w);
+            if (tf.scale) splats.scale.set(tf.scale.x * 0.5, tf.scale.y * 0.5, tf.scale.z * 0.5);
+            else splats.scale.setScalar(0.5);
+            needsFloorAlign = true;
+        } else {
+            needsFloorAlign = true;
+        }
+
+        await p.add(src);
+        p.play();
+        if (src.audio) void audio?.load(src.audio);
+        applyLighting();
+    }
+
+    function alignSplatsToFloor() {
+        if (!needsFloorAlign || !splats?.player.isReady) return;
+        const box = splats.player.box();
+        if (!box) return;
+        needsFloorAlign = false;
+
+        const sx = splats.scale.x;
+        const sy = splats.scale.y;
+        const sz = splats.scale.z;
+        const cx = (box.min[0] + box.max[0]) * 0.5;
+        const cz = (box.min[2] + box.max[2]) * 0.5;
+        const height = (box.max[1] - box.min[1]) * sy;
+
+        // Normalize oversized captures into comfortable tabletop/human AR scale (~1.4m tall).
+        let fit = 1;
+        if (height > 2.6 || height < 0.25) fit = clamp(1.4 / Math.max(height, 0.05), 0.1, 4);
+        splats.scale.multiplyScalar(fit);
+        splats.position.set(-cx * sx * fit, -box.min[1] * sy * fit, -cz * sz * fit);
+    }
+
+    /* ── Lighting & Shadows ──────────────────────── */
+
+    function applyLighting() {
+        if (!splats) return;
+        const preset = ENV_PRESETS[lightPreset];
+        if (!preset) splats.player.clearEnvLighting();
+        else splats.player.setEnvLighting(envCoefsFromPreset(preset), 1.0);
+    }
+
+    function applyShadow() {
+        if (splats) splats.enableMesh = shadowOn;
+        if (shadowGround) shadowGround.visible = shadowOn;
+        if (dirLight) dirLight.castShadow = shadowOn;
+        if (xrSceneRef?.renderer) xrSceneRef.renderer.shadowMap.enabled = shadowOn;
+        $('shadowBtn').classList.toggle('on', shadowOn);
+    }
+
+    /* ── Dropdowns & Controls ────────────────────── */
+
+    function initControls() {
+        const srcDD = $('srcDD'), srcTog = $('srcToggle'), srcMenu = $('srcMenu');
+        srcTog.onclick = () => srcDD.classList.toggle('open');
+        srcMenu.onclick = (e) => {
+            const item = e.target.closest('.dd-item');
+            if (!item) return;
+            srcDD.classList.remove('open');
+            const src = sources.find((s) => s.id === item.dataset.src);
+            if (!src) return;
+            srcTog.textContent = src.label;
+            for (const i of srcMenu.querySelectorAll('.dd-item')) i.classList.toggle('active', i.dataset.src === src.id);
+            audio?.enable();
+            void openSource(src);
+        };
+
+        const lightDD = $('lightDD'), lightTog = $('lightToggle'), lightMenu = $('lightMenu');
+        const cap = (s) => s[0].toUpperCase() + s.slice(1);
+        for (const name of Object.keys(ENV_PRESETS)) {
+            const b = Object.assign(mk('button', `dd-item${name === lightPreset ? ' active' : ''}`, lightMenu), {
+                textContent: cap(name),
+            });
+            b.dataset.val = name;
+        }
+        lightTog.onclick = () => lightDD.classList.toggle('open');
+        lightMenu.onclick = (e) => {
+            const b = e.target.closest('.dd-item');
+            if (!b) return;
+            lightDD.classList.remove('open');
+            lightPreset = b.dataset.val;
+            lightTog.textContent = `Light: ${cap(lightPreset)}`;
+            for (const i of lightMenu.querySelectorAll('.dd-item')) i.classList.toggle('active', i.dataset.val === lightPreset);
+            applyLighting();
+        };
+
+        document.addEventListener('click', (e) => {
+            if (!srcDD.contains(e.target)) srcDD.classList.remove('open');
+            if (!lightDD.contains(e.target)) lightDD.classList.remove('open');
+        });
+
+        $('fileBtn').onclick = () => $('fileInput').click();
+        $('fileInput').onchange = (e) => {
+            const f = e.target.files[0];
+            if (!f) return;
+            e.target.value = '';
+            srcTog.textContent = f.name;
+            for (const i of srcMenu.querySelectorAll('.dd-item')) i.classList.remove('active');
+            audio?.enable();
+            const lower = f.name.toLowerCase();
+            const src = lower.endsWith('.grv')
+                ? { type: 'grv', file: f }
+                : lower.endsWith('.sog')
+                    ? { type: 'static', file: f }
+                    : { file: f };
+            void openSource(src);
+        };
+
+        $('shadowBtn').onclick = () => {
+            shadowOn = !shadowOn;
+            applyShadow();
+        };
+
+        $('recenterBtn').onclick = () => {
+            if (window.XR8?.XrController) XR8.XrController.recenter();
+            if (anchor) {
+                anchor.position.set(0, 0, 0);
+                anchor.rotation.set(0, 0, 0);
+                anchor.scale.setScalar(1);
+            }
+            userPlaced = false;
+        };
+    }
+
+    /* ── Playback Bar ────────────────────────────── */
+
+    function mountBar(container) {
+        const bar = mk('div', 'vb', container);
+        const playBtn = mk('button', 'vb-btn', bar);
+        const muteBtn = mk('button', 'vb-btn', bar);
+        const track = mk('div', 'vb-track', bar);
+        const fill = mk('div', 'vb-fill', track);
+        const thumb = mk('div', 'vb-thumb', track);
+        const time = mk('span', 'vb-time', bar);
+
+        const ICO = { play: '\u25B6', pause: '\u23F8', spin: '\u27F3' };
+        let curIcon = '', dragging = false, muted = false;
+
+        const setPos = (n) => { fill.style.width = thumb.style.left = `${n * 100}%`; };
+        const pct = (e) => clamp((e.clientX - track.getBoundingClientRect().left) / Math.max(track.offsetWidth, 1));
+        const dur = () => splats?.player.duration ?? 0;
+
+        function setIcon(s) {
+            if (s === curIcon) return;
+            curIcon = s;
+            const ml = s === 'play' ? ';margin-left:2px' : '';
+            const anim = s === 'spin' ? ';animation:spin .7s linear infinite;display:inline-block' : '';
+            playBtn.innerHTML = `<span style="color:#fff;font-size:12px${ml}${anim}">${ICO[s]}</span>`;
+        }
+        const renderMute = () => { muteBtn.textContent = muted ? '\uD83D\uDD07' : '\uD83D\uDD0A'; };
+
+        setIcon('play');
+        renderMute();
+
+        playBtn.onclick = () => {
+            if (!splats) return;
+            audio?.enable();
+            const p = splats.player;
+            p.clock.playing ? p.pause() : p.play();
+        };
+        muteBtn.onclick = () => {
+            muted = !muted;
+            if (muted) audio?.disable();
+            else audio?.enable();
+            renderMute();
+        };
+
+        track.onpointerdown = (e) => {
+            e.preventDefault();
+            dragging = true;
+            track.setPointerCapture(e.pointerId);
+            setPos(pct(e));
+            splats?.player.seek(pct(e) * dur());
+        };
+        track.onpointermove = (e) => {
+            if (!dragging) return;
+            setPos(pct(e));
+            splats?.player.seek(pct(e) * dur());
+        };
+        track.onpointerup = (e) => { dragging = false; track.releasePointerCapture(e.pointerId); };
+        track.onpointercancel = () => { dragging = false; };
+
+        return () => {
+            if (!splats) return;
+            const p = splats.player;
+            setIcon(p.isBuffering ? 'spin' : p.clock.playing ? 'pause' : 'play');
+            const c = p.clock.time, d = dur();
+            if (!dragging && d > 0) setPos(clamp(c / d));
+            time.textContent = `${fmt(c)} / ${fmt(d)}`;
+        };
+    }
+
+    const tickBar = mountBar($('barWrap'));
+
+    /* ── Touch Gestures: Tap to Place, Drag to Rotate, Pinch to Scale ── */
+
+    function attachGestures(canvas) {
+        const raycaster = new THREE.Raycaster();
+        const floorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+        const hitPoint = new THREE.Vector3();
+        const ndc = new THREE.Vector2();
+        const pointers = new Map();
+        let downX = 0, downY = 0, downTime = 0, moved = false;
+        let lastPinchDist = 0, lastDragX = 0;
+
+        const hideHint = () => $('hint').classList.add('fade');
+
+        canvas.addEventListener('pointerdown', (e) => {
+            audio?.enable();
+            pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+            canvas.setPointerCapture(e.pointerId);
+            if (pointers.size === 1) {
+                downX = lastDragX = e.clientX;
+                downY = e.clientY;
+                downTime = performance.now();
+                moved = false;
+            } else if (pointers.size === 2) {
+                moved = true;
+                const [a, b] = [...pointers.values()];
+                lastPinchDist = Math.hypot(a.x - b.x, a.y - b.y);
+            }
+        });
+
+        canvas.addEventListener('pointermove', (e) => {
+            if (!pointers.has(e.pointerId) || !anchor) return;
+            pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+            if (pointers.size === 1) {
+                const dx = e.clientX - lastDragX;
+                lastDragX = e.clientX;
+                if (Math.hypot(e.clientX - downX, e.clientY - downY) > 10) {
+                    moved = true;
+                    anchor.rotation.y += dx * 0.008;
+                    hideHint();
+                }
+            } else if (pointers.size === 2) {
+                const [a, b] = [...pointers.values()];
+                const dist = Math.hypot(a.x - b.x, a.y - b.y);
+                if (lastPinchDist > 10 && dist > 10) {
+                    const next = clamp(anchor.scale.x * (dist / lastPinchDist), 0.2, 4.0);
+                    anchor.scale.setScalar(next);
+                    hideHint();
+                }
+                lastPinchDist = dist;
+            }
+        });
+
+        const endPointer = (e) => {
+            if (!pointers.has(e.pointerId)) return;
+            const wasSingle = pointers.size === 1;
+            pointers.delete(e.pointerId);
+            if (wasSingle && !moved && performance.now() - downTime < 350 && xrSceneRef && anchor) {
+                const rect = canvas.getBoundingClientRect();
+                ndc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+                ndc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+                raycaster.setFromCamera(ndc, xrSceneRef.camera);
+                if (raycaster.ray.intersectPlane(floorPlane, hitPoint)) {
+                    const camPos = xrSceneRef.camera.position;
+                    const dist = hitPoint.distanceTo(camPos);
+                    if (dist >= 0.4 && dist <= 12) {
+                        anchor.position.set(hitPoint.x, 0, hitPoint.z);
+                        userPlaced = true;
+                        hideHint();
+                    }
+                }
+            }
+            if (pointers.size === 1) {
+                const [rem] = [...pointers.values()];
+                lastDragX = rem.x;
+            }
+        };
+
+        canvas.addEventListener('pointerup', endPointer);
+        canvas.addEventListener('pointercancel', endPointer);
+    }
+
+    /* ── 8th Wall Pipeline Modules ───────────────── */
+
+    function fullWindowCanvasModule() {
+        let canvasEl = null;
+        const resize = () => {
+            if (!canvasEl) return;
+            const dpr = Math.min(devicePixelRatio || 1, MAX_DPR);
+            const w = Math.max(1, Math.round(innerWidth * dpr));
+            const h = Math.max(1, Math.round(innerHeight * dpr));
+            if (canvasEl.width !== w || canvasEl.height !== h) {
+                canvasEl.width = w;
+                canvasEl.height = h;
+            }
+        };
+        return {
+            name: 'gracia-fullwindow-canvas',
+            onAttach: ({ canvas }) => {
+                canvasEl = canvas;
+                resize();
+                addEventListener('resize', resize);
+                addEventListener('orientationchange', resize);
+            },
+            onProcessCpu: () => {
+                perf.slamStart = performance.now();
+            },
+            onDetach: () => {
+                removeEventListener('resize', resize);
+                removeEventListener('orientationchange', resize);
+                canvasEl = null;
+            },
+        };
+    }
+
+    function graciaPipelineModule() {
+        let initialized = false;
+
+        async function setupGracia(xrScene) {
+            if (initialized) return;
+            initialized = true;
+            xrSceneRef = xrScene;
+
+            const { scene, camera, renderer } = xrScene;
+            const gl = renderer.getContext();
+            const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+            if (dbg) perf.glRenderer = gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '';
+
+            renderer.debug.checkShaderErrors = false;
+            renderer.shadowMap.enabled = shadowOn;
+            renderer.shadowMap.type = THREE.PCFShadowMap;
+
+            // Default eye-level origin 2.2m back looking at world origin (0, 0, 0).
+            camera.position.set(0, 1.45, 2.2);
+            XR8.XrController.updateCameraProjectionMatrix({
+                origin: camera.position,
+                facing: camera.quaternion,
+            });
+
+            // Lights + optional shadow catcher on the AR floor (y = 0).
+            scene.add(new THREE.AmbientLight(0xffffff, 0.6));
+            dirLight = new THREE.DirectionalLight(0xffffff, 1.5);
+            dirLight.position.set(2.5, 6, 3);
+            dirLight.castShadow = shadowOn;
+            dirLight.shadow.mapSize.set(1024, 1024);
+            dirLight.shadow.camera.near = 0.2;
+            dirLight.shadow.camera.far = 16;
+            dirLight.shadow.camera.left = -3;
+            dirLight.shadow.camera.right = 3;
+            dirLight.shadow.camera.top = 3;
+            dirLight.shadow.camera.bottom = -3;
+            scene.add(dirLight);
+
+            anchor = new THREE.Group();
+            scene.add(anchor);
+
+            shadowGround = new THREE.Mesh(
+                new THREE.PlaneGeometry(8, 8),
+                new THREE.ShadowMaterial({ opacity: 0.35 }),
+            );
+            shadowGround.rotation.x = -Math.PI / 2;
+            shadowGround.receiveShadow = true;
+            shadowGround.visible = shadowOn;
+            anchor.add(shadowGround);
+
+            // Subtle AR floor ring under the hologram until placed.
+            reticle = new THREE.Mesh(
+                new THREE.RingGeometry(0.28, 0.31, 48),
+                new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.45, side: THREE.DoubleSide }),
+            );
+            reticle.rotation.x = -Math.PI / 2;
+            reticle.position.y = 0.002;
+            anchor.add(reticle);
+
+            try {
+                const [Player, device] = await Promise.all([playerClassPromise, devicePromise]);
+                const player = await Player.create({ device, gl, path: 'hybrid' });
+                audio = new ExternalAudio().attach(player);
+                splats = new SplatsMesh(player);
+                splats.enableMesh = shadowOn;
+
+                // Wrap onBeforeRender to time Gracia hybrid preprocess+readback+draw directly.
+                const origRender = splats.onBeforeRender;
+                splats.onBeforeRender = (ren, scn, cam, ...rest) => {
+                    const t0 = performance.now();
+                    origRender(ren, scn, cam, ...rest);
+                    perf.lastGraciaMs = performance.now() - t0;
+                };
+
+                anchor.add(splats);
+                applyLighting();
+                applyShadow();
+
+                const initial = pickInitialSource();
+                if (initial) {
+                    $('srcToggle').textContent = initial.label ?? 'Custom';
+                    for (const i of $('srcMenu').querySelectorAll('.dd-item')) {
+                        i.classList.toggle('active', i.dataset.src === initial.id);
+                    }
+                    await openSource(initial);
+                }
+            } catch (err) {
+                console.error('[Gracia 8thWall] Init failed:', err);
+                showGateError(err?.message ?? String(err));
+            }
+        }
+
+        return {
+            name: 'gracia-4dgs-ar',
+            onStart: ({ canvas }) => {
+                $('gate').classList.add('hidden');
+                attachGestures(canvas);
+                void setupGracia(XR8.Threejs.xrScene());
+            },
+            onProcessCpu: () => {
+                if (perf.slamStart > 0) {
+                    perf.lastSlamMs = performance.now() - perf.slamStart;
+                    perf.slamStart = 0;
+                }
+            },
+            onUpdate: () => {
+                if (splats) {
+                    alignSplatsToFloor();
+                    if (reticle) reticle.visible = !userPlaced && !splats.player.isReady;
+                    if (xrSceneRef && audio) {
+                        audio.setSourcePose(splats.matrixWorld.elements);
+                        audio.setListenerPose(xrSceneRef.camera.matrixWorld.elements);
+                    }
+                }
+                tickBar();
+                recordFrame(performance.now());
+            },
+            onException: (err) => {
+                console.error('[XR8] Exception:', err);
+                const msg = err?.message
+                    ?? (err?.permission ? `${err.type ?? 'Error'}: ${err.permission} (${err.status ?? 'denied'})` : null)
+                    ?? (typeof err === 'object' ? JSON.stringify(err) : String(err));
+                showGateError(msg);
+            },
+        };
+    }
+
+    function pickInitialSource() {
+        const directUrl = params.get('src');
+        if (directUrl) {
+            const lower = directUrl.toLowerCase();
+            return lower.endsWith('.grv')
+                ? { id: 'url', label: directUrl.split('/').pop(), type: 'grv', url: directUrl }
+                : lower.endsWith('.sog')
+                    ? { id: 'url', label: directUrl.split('/').pop(), type: 'static', url: directUrl }
+                    : { id: 'url', label: directUrl.split('/').pop(), url: directUrl };
+        }
+        const preferred = params.get('id');
+        if (preferred) {
+            const found = sources.find((s) => s.id === preferred);
+            if (found) return found;
+        }
+        return sources.find((s) => s.type === 'grv') ?? sources[0] ?? null;
+    }
+
+    function showGateError(msg) {
+        $('gate').classList.remove('hidden');
+        const err = $('gateErr');
+        err.textContent = msg;
+        err.classList.add('show');
+    }
+
+    function startAR() {
+        if (xrStarted) return;
+        if (!navigator.gpu) {
+            showGateError('WebGPU (navigator.gpu) is required for Gracia 4DGS playback.');
+            return;
+        }
+        if (!window.XR8) {
+            showGateError('8th Wall engine (xr.js) has not finished loading.');
+            return;
+        }
+        xrStarted = true;
+        $('startBtn').disabled = true;
+        $('gateSub').textContent = 'Starting camera & 6DoF SLAM\u2026';
+
+        XR8.XrController.configure({
+            scale: 'responsive',
+            disableWorldTracking: false,
+        });
+
+        XR8.addCameraPipelineModules([
+            fullWindowCanvasModule(),
+            XR8.GlTextureRenderer.pipelineModule(),
+            XR8.Threejs.pipelineModule(),
+            XR8.XrController.pipelineModule(),
+            graciaPipelineModule(),
+        ]);
+
+        XR8.run({
+            canvas: $('camerafeed'),
+            webgl2: true,
+            allowedDevices: XR8.XrConfig.device().ANY,
+            cameraConfig: { direction: XR8.XrConfig.camera().BACK },
+        });
+    }
+
+    /* ── Boot ────────────────────────────────────── */
+
+    initControls();
+    const sourcesReady = loadSources();
+
+    const onXrReady = () => {
+        $('gateSub').textContent = '8th Wall SLAM ready \u00B7 WebGL2 + WebGPU Hybrid';
+        $('startBtn').disabled = false;
+        if (params.get('autostart') === '1') {
+            sourcesReady.finally(() => startAR());
+        }
+    };
+
+    $('startBtn').disabled = true;
+    $('startBtn').onclick = () => {
+        audio?.enable();
+        sourcesReady.finally(() => startAR());
+    };
+
+    if (window.XR8) onXrReady();
+    else window.addEventListener('xrloaded', onXrReady, { once: true });
+
+    // Programmatic inspection handle for profiling & automated checks.
+    window.__graciaAR = {
+        get perf() { return perf; },
+        get splats() { return splats; },
+        get xrScene() { return xrSceneRef; },
+        get sources() { return sources; },
+        openSource,
+        startAR,
+        setShadow: (v) => { shadowOn = !!v; applyShadow(); },
+        setLighting: (name) => { lightPreset = name; applyLighting(); },
+        resetPerf: () => {
+            perf.count = 0;
+            perf.idx = 0;
+            perf.totalFrames = 0;
+            perf.stalls50 = 0;
+            perf.stalls100 = 0;
+            perf.maxFrameMs = 0;
+            perf.lastNow = 0;
+        },
+    };
+    </script>
+</body>
+</html>
