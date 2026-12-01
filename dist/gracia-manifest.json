@@ -1,17 +1,17 @@
 {
   "core": {
-    "filename": "GraciaSDK.b165bf19b7034ae1.js",
-    "hash": "b165bf19b7034ae10a40b5f903ffef4a5426e712c7574002c82bd97e795f11a4",
-    "size": 301106
+    "filename": "GraciaSDK.b519a05533d51315.js",
+    "hash": "b519a05533d51315d48a319402f63b65610b75ded43ca3bb0c9bc38815283bb9",
+    "size": 301131
   },
   "aio": {
-    "filename": "GraciaAIO.1f501ac412aaef41.js",
-    "hash": "1f501ac412aaef417495f81efb21c13dcf7979b437ff286f8148805563584a37",
-    "size": 2822775
+    "filename": "GraciaAIO.aadee05ebf7de7bd.js",
+    "hash": "aadee05ebf7de7bd6bc5141dddbe7f3062f1ced44d00e22ac155e69b60b8f269",
+    "size": 2822800
   },
   "wasm": {
-    "filename": "GraciaWebPlayer.0098900dfbd83ff9.js",
-    "hash": "0098900dfbd83ff911b5616f4cc4e5aaaf7c1cea8f662c5b11657660960c195f",
-    "size": 1492799
+    "filename": "GraciaWebPlayer.df0139d4699495ea.js",
+    "hash": "df0139d4699495eaae927c384f7fd54de5f8a03af058d0dd0d3f0b8d7d296fba",
+    "size": 1491617
   }
 }

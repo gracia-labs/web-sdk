@@ -5,14 +5,14 @@
     "exports": {
         "./core": {
             "types": "./dist/GraciaSDK.d.ts",
-            "default": "./dist/GraciaSDK.b165bf19b7034ae1.js"
+            "default": "./dist/GraciaSDK.b519a05533d51315.js"
         },
         "./aio": {
-            "default": "./dist/GraciaAIO.1f501ac412aaef41.js"
+            "default": "./dist/GraciaAIO.aadee05ebf7de7bd.js"
         },
         "./wasm": {
             "types": "./dist/GraciaWebPlayer.d.ts",
-            "default": "./dist/GraciaWebPlayer.0098900dfbd83ff9.js"
+            "default": "./dist/GraciaWebPlayer.df0139d4699495ea.js"
         },
         "./manifest": "./dist/gracia-manifest.json",
         "./vite-plugin": {
