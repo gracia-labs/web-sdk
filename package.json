@@ -12,7 +12,7 @@
         },
         "./wasm": {
             "types": "./dist/GraciaWebPlayer.d.ts",
-            "default": "./dist/GraciaWebPlayer.df0139d4699495ea.js"
+            "default": "./dist/GraciaWebPlayer.3bc76231a5fdfe6d.js"
         },
         "./manifest": "./dist/gracia-manifest.json",
         "./vite-plugin": {
