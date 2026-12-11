@@ -1,77 +1,100 @@
 # Gracia — React + Vite Example
 
-Minimal React app using `@gracia/web-sdk` from the repo `public/` package (`dist/` is committed, so no build step is needed).
+Minimal React + TypeScript + Vite app over `@gracia/web-sdk`.
 
 ## Quick start
 
-From repo root:
+From the repository root:
 
-```bash
+```sh
 bun install
-bun serve:vite
+bun run serve:vite
 ```
 
-`serve:vite` installs this example's dependencies before starting Vite — the example is a separate package, so the root `bun install` does not cover it.
+`serve:vite` installs dependencies inside this example directory before it starts Vite, because
+this example has its own `package.json`.
 
-Or from this directory:
+Or run directly from this directory:
 
-```bash
+```sh
 bun install
-bun dev
+bun run dev
 ```
 
-Open `https://localhost:6931` (mkcert provides a local HTTPS cert).
+Open `https://localhost:6931` (`vite-plugin-mkcert` creates a local HTTPS certificate).
 
-## LAN / device testing
+## LAN and device test
 
-WebGPU and WebXR need a [secure context](https://developer.mozilla.org/en-US/docs/Web/Security/Secure_Contexts). `localhost` counts, but LAN IPs like `192.168.x.x` do not, so use HTTPS there. This example includes `vite-plugin-mkcert` so dev serves over HTTPS; open `https://<your-lan-ip>:6931` from a phone or tablet on the same network.
+WebGPU and WebXR require a [secure context](https://developer.mozilla.org/en-US/docs/Web/Security/Secure_Contexts).
+`localhost` counts as secure, whereas LAN IP addresses such as `192.168.x.x` require HTTPS. With
+`vite-plugin-mkcert`, open `https://<your-lan-ip>:6931` on a phone, tablet, or headset on the same
+network.
 
 ## Integration
 
 ```ts
 // vite.config.ts
 import { graciaPlugin } from "@gracia/web-sdk/vite-plugin";
+import react from "@vitejs/plugin-react";
+import { defineConfig } from "vite";
+import mkcert from "vite-plugin-mkcert";
 
 export default defineConfig({
   plugins: [react(), mkcert(), ...graciaPlugin({ bundle: "core", dedupe: true })],
 });
 ```
 
-`graciaPlugin` handles:
+Add `/// <reference types="@gracia/web-sdk/vite-plugin" />` in `src/vite-env.d.ts` so TypeScript
+knows `__GRACIA_MODULE_URL__` and `__GRACIA_STREAMING_BASE_URL__`.
 
-- Reading `gracia-manifest.json` from the installed SDK
-- Aliasing `@gracia/web-sdk/core|aio|wasm` to hashed artifacts
-- Serving WASM in dev + copying it on build
-- `__GRACIA_MODULE_URL__` define for `useGraciaPlayer({ moduleUrl })`
-- Optional `dedupe: true` for React / Three apps
+`graciaPlugin` performs five tasks:
+
+- Reads `dist/gracia-manifest.json` from the installed SDK
+- Maps `@gracia/web-sdk/core`, `/aio`, and `/wasm` to their hashed artifacts
+- Serves `GraciaWebPlayer.<hash>.js` in dev and copies it to `assets/` on build
+- Injects `__GRACIA_MODULE_URL__` (and `__GRACIA_STREAMING_BASE_URL__` when set)
+- Applies `dedupe` so React, Three.js, and R3F resolve to one instance
 
 ### Peer resolution in this example
 
-`dedupe: true` covers `react`, `react-dom`, `three`, and `@react-three/fiber`. That is
-enough for a normal install, where the SDK sits in your own `node_modules` and Vite
-resolves its remaining peers from there.
+In a normal app installed from git, `dedupe: true` (`react`, `react-dom`, `three`,
+`@react-three/fiber`) is enough because the SDK sits inside your app's `node_modules`.
 
-This example instead loads the bundle from `../../dist` (`file:../..`), which is outside
-the app, so Vite resolves the core bundle's bare imports from `public/dist/` — where none
-of the peers exist. `vite.config.ts` therefore passes an explicit `dedupe` array listing
-every peer the core bundle imports (adding `@react-three/uikit`, `@pmndrs/pointer-events`,
-and `@preact/signals-core`), and `@preact/signals-core` is a direct dependency so it is
-hoisted to the app's `node_modules` rather than left nested under `@react-three/uikit`.
+This example links the SDK with `file:../..` outside its own directory, so Vite resolves bare
+imports in `../../dist/` outside this app's `node_modules`. For that reason `vite.config.ts` passes
+`distPath` and lists all seven peer packages in `dedupe` (`@react-three/uikit`,
+`@pmndrs/pointer-events`, and `@preact/signals-core` too), and `package.json` lists
+`@preact/signals-core` directly so it hoists to top-level `node_modules`.
+
+### App entry (`src/App.tsx`)
+
+`src/main.tsx` checks `navigator.gpu` before it mounts `<App />` inside `<StrictMode>`.
+`src/App.tsx` renders `<GraciaReactPlayer>` with memoized style and logger objects:
 
 ```tsx
-// App.tsx
-import { useGraciaPlayer } from "@gracia/web-sdk/core";
+import { GraciaReactPlayer } from "@gracia/web-sdk/core";
 
-const gracia = useGraciaPlayer({
-  containerRef,
-  moduleUrl: __GRACIA_MODULE_URL__,
-});
+<GraciaReactPlayer
+  streaming={streaming}
+  localFiles
+  cameraControls
+  sceneSelector="menu"
+  style={playerStyle}
+  eventLogger={playerLogger}
+/>
 ```
+
+`GraciaReactPlayer` reads `__GRACIA_MODULE_URL__` automatically; do not pass `moduleUrl`. For
+custom controls instead of the styled player, use `useGraciaPlayer({ containerRef, moduleUrl: __GRACIA_MODULE_URL__ })`.
 
 ## Demo-only config
 
-This example adds a market API proxy in `vite.config.ts` and loads demo streams in `App.tsx`. Remove those for your own app.
+This example proxies `/api/market` in `vite.config.ts`, passes
+`streamingBaseUrl: "/api/market/api/v1/streaming/content"`, and loads public demo streams in
+`src/App.tsx`. Remove the proxy and demo loader in your own app; the default streaming base URL
+targets the Gracia market API directly.
 
 ## Peer dependencies
 
-This example uses React 19 + `@react-three/fiber` v9, matching the SDK's optional peer spec for XR overlay integration.
+This example pins React 19, Three.js 0.187, `@react-three/fiber` 9, and `@react-three/uikit` 1 to
+match the optional peer versions declared in the root `package.json`.

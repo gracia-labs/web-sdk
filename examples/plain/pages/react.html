@@ -6,7 +6,7 @@
     <title>Gracia React</title>
     <script type="importmap">{ "imports": {
         "@gracia/web-sdk/aio": "/dist/GraciaAIO.__SDK_HASH__.js",
-        "@gracia/web-sdk/wasm": "/dist/GraciaWebCore.__WASM_HASH__.js"
+        "@gracia/web-sdk/wasm": "/dist/GraciaWebPlayer.__WASM_HASH__.js"
     } }</script>
     <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
@@ -133,32 +133,34 @@
             </div>`;
     }
 
-    function OpenFileButton({ player }) {
+    function OpenFileButton({ onOpen }) {
         const inputRef = useRef(null);
         const onClick = useCallback(async () => {
             if (window.showOpenFilePicker) {
                 let handles;
                 try {
                     handles = await showOpenFilePicker({
-                        types: [{ description: 'Volumetric video', accept: { 'application/octet-stream': ['.mint'] } }],
+                        types: [{ description: 'Volumetric video', accept: { 'application/octet-stream': ['.mint', '.grv', '.sog'] } }],
                     });
                 } catch { return; }
                 const handle = handles[0];
-                if (!player) return;
-                player.open({ localFile: handle });
-                player.play();
+                const lower = handle.name.toLowerCase();
+                if (lower.endsWith('.sog')) onOpen({ file: await handle.getFile(), type: 'static' });
+                else onOpen({ localFile: handle, ...(lower.endsWith('.grv') && { type: 'grv' }) });
             } else {
                 inputRef.current?.click();
             }
-        }, [player]);
+        }, [onOpen]);
         const onFile = useCallback(e => {
-            const f = e.target.files[0]; if (!f || !player) return;
+            const f = e.target.files[0]; if (!f) return;
             e.target.value = '';
-            player.open({ file: f });
-            player.play();
-        }, [player]);
+            const lower = f.name.toLowerCase();
+            onOpen(lower.endsWith('.sog')
+                ? { file: f, type: 'static' }
+                : { file: f, ...(lower.endsWith('.grv') && { type: 'grv' }) });
+        }, [onOpen]);
         return html`<button class="btn" onClick=${onClick}>Open file\u2026</button>
-            <input ref=${inputRef} type="file" accept=".mint" style=${{ display: 'none' }} onChange=${onFile} />`;
+            <input ref=${inputRef} type="file" accept=".mint,.grv,.sog" style=${{ display: 'none' }} onChange=${onFile} />`;
     }
 
     function TestApp() {
@@ -208,7 +210,7 @@
             })();
         }, [gracia.isInitialized]);
 
-        const { playback, xr } = gracia;
+        const { camera, playback, xr } = gracia;
         const isXR = gracia.mode === 'vr' || gracia.mode === 'ar';
         const playIcon = playback.isBuffering
             ? html`<span class="spinner">\u27F3</span>`
@@ -233,7 +235,7 @@
                         <div class="sep" />
                         <${SourceDropdown} sources=${playlist.sources} currentIndex=${playlist.index} onSelect=${i => playlist.goTo(i)} />
                         <div class="sep" />
-                        <${OpenFileButton} player=${gracia.player} />
+                        <${OpenFileButton} onOpen=${src => { gracia.open(src); playback.play(); }} />
                         <div class="sep" />
                         <div class="scene-nav">
                             <button class="nav-btn" disabled=${!playlist.hasPrev} onClick=${() => playlist.prev()}>\u25C0</button>
@@ -243,6 +245,13 @@
                             <button class="nav-btn" disabled=${!playlist.hasNext} onClick=${() => playlist.next()}>\u25B6</button>
                         </div>
                         <div class="spacer" />
+                        ${!isXR && html`
+                            <div class="row">
+                                <button class="btn ${camera.controlsType === 'orbit' ? 'active' : ''}"
+                                    onClick=${() => camera.setControls('orbit')}>Orbit</button>
+                                <button class="btn ${camera.controlsType === 'look' ? 'active' : ''}"
+                                    onClick=${() => camera.setControls('look')}>Look</button>
+                            </div>`}
                     </div>
                     <div class="bot">
                         ${!isXR && html`

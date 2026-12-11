@@ -5,14 +5,14 @@
     "exports": {
         "./core": {
             "types": "./dist/GraciaSDK.d.ts",
-            "default": "./dist/GraciaSDK.de07bcfdfd32ceb8.js"
+            "default": "./dist/GraciaSDK.b5b1b39452bbba5e.js"
         },
         "./aio": {
-            "default": "./dist/GraciaAIO.0a0b1cb7cf9f840e.js"
+            "default": "./dist/GraciaAIO.7db6608c7b0de11d.js"
         },
         "./wasm": {
-            "types": "./dist/GraciaWebCore.d.ts",
-            "default": "./dist/GraciaWebCore.a641ccabf6b6c535.js"
+            "types": "./dist/GraciaWebPlayer.d.ts",
+            "default": "./dist/GraciaWebPlayer.5d04218546cfb951.js"
         },
         "./manifest": "./dist/gracia-manifest.json",
         "./vite-plugin": {
@@ -28,6 +28,7 @@
         "dist",
         "LICENSE",
         "README.md",
+        "AGENTS.md",
         "PRIVACY.md"
     ],
     "peerDependencies": {
@@ -36,7 +37,7 @@
         "@react-three/uikit": "1.0.74",
         "react": "19.2.7",
         "react-dom": "19.2.7",
-        "three": "0.185.1"
+        "three": "0.187.0"
     },
     "peerDependenciesMeta": {
         "@pmndrs/pointer-events": {
