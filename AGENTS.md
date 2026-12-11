@@ -162,6 +162,7 @@ await player.add({ type: "grv", url: "https://example.com/scene.grv" });
 - **XR:** Requires HTTPS (or `localhost`). Projection layers default to `xrScale = 0.85` (applied
   on next XR entry; lower to `0.70`–`0.80` for heavy scenes). `enterXR` falls back to Hybrid WebGL2
   when WebGPU XR layers are unavailable.
+- **No MSAA for splats:** Gaussian splats are antialiased on their own and need no antialiasing in any form. Keep `antialias: false` on Three.js or canvas contexts unless regular scene meshes require MSAA.
 - **Watch-time analytics:** To disable reports for Gracia streams, set
   `GraciaApp.reportWatchTime = false` before you open a scene.
 
