@@ -128,6 +128,7 @@ Each HTML demo is self-contained. Open its source for a complete integration.
 | **Multi-instance** — shared `GPUDevice` | [Multi-instance](https://demo.gracia.ai/multi-instance.html) | [`examples/plain/pages/multi-instance.html`](examples/plain/pages/multi-instance.html) | Side-by-side `GraciaWebPlayer` instances on one `GPUDevice` |
 | **XR UI testbed** — `ModernControls` | [XR UI](https://demo.gracia.ai/testbed-ui.html) | [`examples/plain/pages/testbed-ui.html`](examples/plain/pages/testbed-ui.html) | Desktop preview of `ModernControls` with custom `backgroundColor`, `borderColor`, and `tint` |
 | **Scene editor** — `SplatsObject` | — | [`examples/plain/pages/editor/index.html`](examples/plain/pages/editor/index.html) | Scene transform, viewpoint, and boundary metadata editor |
+| **SOG benchmark** — `GraciaWebPlayer` | — | [`examples/plain/pages/benchmark/index.html`](examples/plain/pages/benchmark/index.html) | Minimal `.sog` renderer comparison against PlayCanvas, SparkJS, and Babylon.js (FPS, GPU/CPU ms, VRAM) |
 
 ### Full project examples
 

@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <link rel="icon" href="data:,">
+    <title>Gracia — SOG Benchmark</title>
+    <script type="importmap">{ "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/",
+        "playcanvas": "https://cdn.jsdelivr.net/npm/playcanvas@2.24.4/build/playcanvas.mjs",
+        "@sparkjsdev/spark": "https://sparkjs.dev/releases/spark/2.4.0/spark.module.js",
+        "@gracia/web-sdk/wasm": "/dist/GraciaWebPlayer.__WASM_HASH__.js"
+    } }</script>
+    <link rel="stylesheet" href="/benchmark/style.css">
+</head>
+<body>
+    <div class="app">
+        <header class="topbar">
+            <span class="brand">SOG Benchmark</span>
+
+            <div class="group source-group">
+                <button type="button" id="fileBtn" class="btn">Open .sog</button>
+                <input type="file" id="fileInput" accept=".sog" hidden>
+                <input type="url" id="urlInput" class="ctrl url-input" placeholder="Paste .sog URL and press Enter">
+                <span id="sogBadge" class="meta hidden"></span>
+            </div>
+
+            <div class="group">
+                <div class="seg" id="camMode" title="Fly orbits through the scene mass center; Static holds your current view">
+                    <button type="button" data-mode="fly" aria-pressed="true">Fly</button>
+                    <button type="button" data-mode="static" aria-pressed="false">Static</button>
+                </div>
+                <label class="chk" title="Apply 180-deg X flip for Y-down SOG files">
+                    <input type="checkbox" id="flipX">
+                    <span>Flip Y/Z</span>
+                </label>
+                <button type="button" id="runBtn" class="btn primary" disabled>Run</button>
+            </div>
+        </header>
+
+        <main class="stage-wrap">
+            <div class="stage" id="stage"></div>
+
+            <div class="empty-state" id="emptyState">
+                <p class="empty-title">Drop a <code>.sog</code> file here</p>
+                <p class="empty-sub">or pick a local file / paste a URL above to compare all engines</p>
+                <button type="button" id="emptyFileBtn" class="btn primary">Choose .sog file</button>
+            </div>
+
+            <div class="stage-bar hidden" id="previewBar">
+                <select id="previewSelect" class="ctrl" aria-label="Preview engine"></select>
+                <button type="button" id="resetCamBtn" class="btn">Reset</button>
+            </div>
+
+            <div class="fly-hint hidden" id="flyHint">
+                Drag: look · WASD / Space / C: fly · Q/E: roll · Shift: boost · Wheel: thrust · [ ]: speed (<span id="speedVal" class="mono">3.0</span>)
+            </div>
+
+            <div class="live-hud hidden" id="liveHud">
+                <div class="live-head">
+                    <strong id="liveEngine"></strong>
+                    <span id="livePhase"></span>
+                    <span id="liveMs" class="mono"></span>
+                </div>
+                <div class="bar"><div class="bar-fill" id="liveFill"></div></div>
+            </div>
+
+            <div class="loading-overlay hidden" id="loadingOverlay">
+                <div class="spinner" aria-hidden="true"></div>
+                <div class="loading-text" id="loadingText">Loading…</div>
+            </div>
+
+            <div class="drop-hint hidden" id="dropHint">Drop .sog file to load</div>
+        </main>
+
+        <section class="results hidden" id="resultsPanel">
+            <div class="results-head">
+                <div class="results-title">
+                    <strong>Results</strong>
+                    <span id="runSummary" class="dim"></span>
+                </div>
+                <div class="results-actions">
+                    <button type="button" id="copyMdBtn" class="btn" disabled>Copy MD</button>
+                    <button type="button" id="copyJsonBtn" class="btn" disabled>Copy JSON</button>
+                    <button type="button" id="toggleResultsBtn" class="btn">Hide</button>
+                </div>
+            </div>
+            <div class="results-body">
+                <div id="tableWrap" class="table-wrap"></div>
+                <p class="footnote" id="footnote"></p>
+            </div>
+        </section>
+    </div>
+
+    <script type="module" src="/benchmark/main.js"></script>
+</body>
+</html>
