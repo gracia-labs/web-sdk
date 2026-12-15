@@ -147,17 +147,22 @@ interface StreamingMetadata {
     isPOV: boolean;
     audioSync: boolean;
     shouldTransitionToNextScene: boolean;
+    resetPositionOnStart?: boolean | null;
     rewindable: boolean;
     hasBestView: boolean;
     bounds?: SceneBounds$1 | null;
     sceneCenter?: Vec3 | null;
 }
 interface StreamingContentResponse {
+    streamingId: string;
     metadata: StreamingMetadata | null;
     audioFileLink: string | null;
+    grvUrl: string | null;
+    hasHeader: boolean;
 }
-declare function fetchStreamingMetadata(baseUrl: string, streamingId: string, token: string): Promise<StreamingContentResponse>;
-declare function buildApiSources(items: StreamingItem$1[], baseUrl: string): Promise<GraciaSource$1[]>;
+declare function fetchStreamingMetadata(baseUrl: string, streamingId: string, token: string, signal?: AbortSignal): Promise<StreamingContentResponse>;
+declare function fetchStreamingHeader(baseUrl: string, streamingId: string, token: string, signal?: AbortSignal): Promise<Uint8Array>;
+declare function buildApiSources(items: StreamingItem$1[], baseUrl: string, signal?: AbortSignal): Promise<GraciaSource$1[]>;
 
 declare function envCoefsFromPreset(p: any): Float32Array<ArrayBuffer>;
 declare const ENV_PRESETS: Record<EnvPresetName$1, EnvPreset | null>;
@@ -273,6 +278,7 @@ declare class WatchTime {
     track(src: {
         url?: string;
         token?: string;
+        type?: string;
     }): ((seconds: number, position: number) => void) | null;
     [Symbol.dispose](): void;
     #private;
@@ -888,4 +894,4 @@ type BoundsMesh = {
     capStart: number;
 };
 
-export { BoundaryRenderer, type CameraControlsType, ENV_PRESETS, type EnvPresetName, ExternalAudio, GRACIA_PLAYER_DEFAULT_CSS, GraciaApp, type GraciaCamera, type GraciaEventLogger, type GraciaMode, type GraciaPlayback, type GraciaPlayerHandle, type GraciaPlayerProps, type GraciaPlayerState, type GraciaPlaylist, type GraciaPlaylistOptions, type GraciaPlugin, GraciaPlayer as GraciaReactPlayer, type GraciaSource, GraciaSplats, type GraciaXR, ModernControls, type MountedGraciaPlayer, PLAYBACK_SPEEDS, POLYGON_MAX_CORNERS, POLYGON_MAX_LAYERS, SCREEN_LOOK, SECTOR_TILT_MAX, type ScenarioPack, type ScenarioStreamingItem, SceneBoundary, type SceneBounds, SceneManipulator, type SceneScenarioMetadata, type SceneSelectorMode, type SceneTransform, SplatsObject, type StreamingItem, type StreamingItemSettings, type UseGraciaPlayerOptions, WatchTime, type XRBackend, XRControls, XRInputReader, XROverlay, XR_LOOK, boundsShape, buildApiSources, envCoefsFromPreset, fetchStreamingMetadata, installGraciaPlayerStyles, isValidBounds, loadGraciaPlayer as loadGraciaModule, loadGraciaPlayer, mountGraciaPlayer, screenView, sectorApexShift, useGraciaPlayer, useGraciaPlaylist, watchTime };
+export { BoundaryRenderer, type CameraControlsType, ENV_PRESETS, type EnvPresetName, ExternalAudio, GRACIA_PLAYER_DEFAULT_CSS, GraciaApp, type GraciaCamera, type GraciaEventLogger, type GraciaMode, type GraciaPlayback, type GraciaPlayerHandle, type GraciaPlayerProps, type GraciaPlayerState, type GraciaPlaylist, type GraciaPlaylistOptions, type GraciaPlugin, GraciaPlayer as GraciaReactPlayer, type GraciaSource, GraciaSplats, type GraciaXR, ModernControls, type MountedGraciaPlayer, PLAYBACK_SPEEDS, POLYGON_MAX_CORNERS, POLYGON_MAX_LAYERS, SCREEN_LOOK, SECTOR_TILT_MAX, type ScenarioPack, type ScenarioStreamingItem, SceneBoundary, type SceneBounds, SceneManipulator, type SceneScenarioMetadata, type SceneSelectorMode, type SceneTransform, SplatsObject, type StreamingItem, type StreamingItemSettings, type UseGraciaPlayerOptions, WatchTime, type XRBackend, XRControls, XRInputReader, XROverlay, XR_LOOK, boundsShape, buildApiSources, envCoefsFromPreset, fetchStreamingHeader, fetchStreamingMetadata, installGraciaPlayerStyles, isValidBounds, loadGraciaPlayer as loadGraciaModule, loadGraciaPlayer, mountGraciaPlayer, screenView, sectorApexShift, useGraciaPlayer, useGraciaPlaylist, watchTime };
