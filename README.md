@@ -1,11 +1,12 @@
 # Gracia Web SDK
 
-Volumetric video player for the web. Render Gaussian-splat scenes in the browser (flat screen, VR,
-or AR) with one JavaScript package.
+The Gracia Web SDK plays volumetric video and displays static Gaussian splats in a browser.
+Use one JavaScript package for a screen, VR or AR.
 
-For coding agents that set up this SDK in an application, start with [`AGENTS.md`](AGENTS.md).
+Start with the [quick start](#quick-start) or the [agent guide](AGENTS.md).
+Read [Analytics and privacy](#analytics-and-privacy) before you deploy the player.
 
-**Live demos:** [Player](https://demo.gracia.ai/) · [Vanilla UI](https://demo.gracia.ai/vanilla.html) · [React](https://demo.gracia.ai/react.html) · [Three.js](https://demo.gracia.ai/three.html) · [PlayCanvas](https://demo.gracia.ai/playcanvas.html)
+[Player demo](https://demo.gracia.ai/) · [Vanilla UI](https://demo.gracia.ai/vanilla.html) · [React](https://demo.gracia.ai/react.html) · [Three.js](https://demo.gracia.ai/three.html) · [PlayCanvas](https://demo.gracia.ai/playcanvas.html)
 
 ## Highlights
 
@@ -23,51 +24,47 @@ For coding agents that set up this SDK in an application, start with [`AGENTS.md
 | `@gracia/web-sdk/aio` | `GraciaAIO.<hash>.js` | Self-contained ESM bundle with vendored React, Three.js, and helpers (zero external imports) |
 | `@gracia/web-sdk/wasm` | `GraciaWebPlayer.<hash>.js` + `.d.ts` | Precompiled WASM core and `GraciaWebPlayer` (zero JS dependencies) |
 | `@gracia/web-sdk/manifest` | `gracia-manifest.json` | JSON manifest with hashed filenames, SHA-256 hashes, and sizes |
-| `@gracia/web-sdk/vite-plugin` | `vite-plugin/index.mjs` + `.d.ts` | Vite plugin for aliases, dev WASM serve, build copy, and defines |
+| `@gracia/web-sdk/vite-plugin` | `vite-plugin/index.mjs` + `.d.ts` | Vite plugin for module aliases, WASM files and build constants |
 
 `GraciaAIO.<hash>.js` bundles third-party libraries unmodified under their original licenses.
 
 ## Install
 
-```sh
-npm install github:gracia-labs/web-sdk
-```
-
-Or add to `package.json`:
-
-```json
-"@gracia/web-sdk": "github:gracia-labs/web-sdk"
-```
-
-`@gracia/web-sdk/core` is one ESM module with top-level static imports for React, Three.js, and R3F
-XR UI packages. When a bundler resolves `@gracia/web-sdk/core`, install all seven peer packages
-(match the versions in `package.json`, plus `@preact/signals-core`):
+These examples use the `grv` branch. For a reproducible build, replace `grv` with
+the commit ID of the SDK you tested.
 
 ```sh
-npm install react react-dom three @react-three/fiber @react-three/uikit @pmndrs/pointer-events @preact/signals-core
+npm install "github:gracia-labs/web-sdk#grv"
 ```
 
-For apps without React or R3F (plain HTML, Three.js-only, PlayCanvas, or custom engines), import
-from `@gracia/web-sdk/aio` (no peer packages required) or import `GraciaWebPlayer` directly from
-`@gracia/web-sdk/wasm` (no JS dependencies).
+The `/core` bundle imports seven packages at the top level. Install all seven, even if you
+only use one export. Match the six peer versions in [`package.json`](package.json).
+Add `@preact/signals-core` as a direct dependency.
 
-| Peer dependency | Used by |
+```sh
+npm install --save-exact react@19.2.7 react-dom@19.2.7 three@0.187.0 \
+  @react-three/fiber@9.6.1 @react-three/uikit@1.0.74 \
+  @pmndrs/pointer-events@6.6.30 @preact/signals-core@1.14.3
+```
+
+The `/aio` bundle includes these packages. The `/wasm` module has no JavaScript dependencies.
+For a PlayCanvas app, supply your own PlayCanvas engine.
+
+| Core dependency | Used by |
 | --- | --- |
 | `react`, `react-dom` | `useGraciaPlayer`, `useGraciaPlaylist`, `GraciaReactPlayer`, `mountGraciaPlayer` |
 | `three` | `SplatsObject`, `XROverlay`, `BoundaryRenderer`, `ModernControls`, `GraciaReactPlayer` |
 | `@react-three/fiber`, `@react-three/uikit`, `@pmndrs/pointer-events`, `@preact/signals-core` | `XROverlay`, `ModernControls`, `GraciaReactPlayer` |
-| `playcanvas` | `GraciaSplats` (peer of your PlayCanvas app) |
 
 ## Quick start
 
-The fastest path is the styled player: drop-in playback, seek, scene switch, fullscreen, local file
-open, and VR/AR launch where supported. Default styles install automatically and scope under
-`.gr-player`.
-
-React apps import `GraciaReactPlayer` from `@gracia/web-sdk/core`. Plain HTML pages import
-`mountGraciaPlayer` from `@gracia/web-sdk/aio`.
+The styled player installs the default styles under `.gr-player`. Give the player or its
+container a height. Replace `content-id` and `view-token` with the values for your Gracia stream.
+For direct URLs and local files, see [Sources](#sources).
 
 ### React
+
+Set up the [Vite plugin](#vite-plugin-recommended) or [serve the WASM module yourself](#serve-graciawebplayerjs-non-vite).
 
 ```tsx
 import { GraciaReactPlayer } from "@gracia/web-sdk/core";
@@ -79,21 +76,31 @@ export function Player() {
     [],
   );
 
-  return <GraciaReactPlayer streaming={streaming} localFiles sceneSelector="menu" />;
+  if (!navigator.gpu) return <p>WebGPU is required.</p>;
+  return (
+    <GraciaReactPlayer
+      streaming={streaming}
+      localFiles
+      sceneSelector="menu"
+      style={{ height: "70vh" }}
+    />
+  );
 }
 ```
 
-With the Vite plugin, `__GRACIA_MODULE_URL__` wires the WASM module at build time. Streaming tokens
-resolve against the Gracia market API by default.
+Run this component in the browser. Keep the same array between renders to avoid a reload.
 
 ### Plain HTML
+
+Serve the two files from `dist/`. Replace the filenames below with `aio.filename` and
+`wasm.filename` from [the manifest](dist/gracia-manifest.json). Each file has its own hash.
 
 ```html
 <script type="importmap">{ "imports": {
   "@gracia/web-sdk/aio": "/dist/GraciaAIO.<hash>.js",
   "@gracia/web-sdk/wasm": "/dist/GraciaWebPlayer.<hash>.js"
 } }</script>
-<div id="player"></div>
+<div id="player" style="height: 70vh"></div>
 <script type="module">
   import { mountGraciaPlayer } from "@gracia/web-sdk/aio";
 
@@ -102,18 +109,47 @@ resolve against the Gracia market API by default.
     localFiles: true,
     sceneSelector: "menu",
   });
-
-  mounted.update({ streaming: [{ streamingId: "next-id", token: "view-token", label: "Next" }] });
-  mounted.unmount();
 </script>
 ```
 
-Run the local demos: clone this repository, run `bun install` and `bun run serve`, then open
-`https://localhost:6931`. Run the React + Vite example with `bun run serve:vite`.
+Call `mounted.update(props)` to replace the full set of props. Call `mounted.unmount()`
+when you remove the player from the page.
+
+## Sources
+
+Pass `streaming` or `sources` to the styled player. A nonempty `streaming` array takes priority.
+The player gets stream metadata from the Gracia market API by default.
+
+| Content | Prop | One array item |
+| --- | --- | --- |
+| Gracia stream | `streaming` | `{ streamingId: "content-id", token: "view-token", label: "Demo" }` |
+| Direct GRV video | `sources` | `{ type: "grv", url: "https://example.com/scene.grv" }` |
+| Direct MINT video | `sources` | `{ url: "https://example.com/scene.mint" }` |
+| Static SOG scene | `sources` | `{ type: "static", url: "https://example.com/room.sog" }` |
+
+For a direct video URL, the server must honor byte ranges with HTTP 206.
+Allow cross-origin requests if the file has a different origin.
+If a `.grv` needs a separate head, pass its bytes as `head` (`ArrayBuffer` or
+`Uint8Array`). Set `sounds: false` to omit the GRV audio tracks.
+
+Set `localFiles` to enable the file picker. For a file with a separate head, select both
+`scene.grv` and `scene.grv.head`. To pass a local file in code, set `file` to a `File`.
+For video, you can also pass a `FileSystemFileHandle`. A local `GraciaSource` can use
+`{ type: "grv", file, url: "local://scene.grv" }`.
+
+`GraciaApp.open(source)` takes one source. Call `app.start()` to run the frame loop.
+To convert stream items to sources, call `await buildApiSources(items, baseUrl)`.
 
 ## Examples
 
-Each HTML demo is self-contained. Open its source for a complete integration.
+Clone the repository. Run `bun install` and `bun run serve` at its root.
+Open `https://localhost:6931`. The server reads the manifest at startup.
+Restart the server if you replace the bundles.
+
+Use the [React + Vite example](examples/react-vite/README.md) to test Gracia streams
+through a local proxy. The plain HTML server only forwards the demo list under
+`/api/market`. Stop it before you run `bun run serve:vite` at the repository root.
+Both servers use port 6931.
 
 | Integration | Demo | Source | Description |
 | --- | --- | --- | --- |
@@ -137,7 +173,8 @@ Each HTML demo is self-contained. Open its source for a complete integration.
 
 ## Vite plugin (recommended)
 
-`graciaPlugin` configures aliases, WASM dev serve, build copy, and defines in one call:
+`graciaPlugin` sets the module aliases and the URL for the WASM module. It serves the module
+in development and copies it into the production build.
 
 ```ts
 import { graciaPlugin } from "@gracia/web-sdk/vite-plugin";
@@ -149,24 +186,30 @@ export default defineConfig({
 });
 ```
 
-Add `/// <reference types="@gracia/web-sdk/vite-plugin" />` to `src/vite-env.d.ts` for TypeScript
-globals (`__GRACIA_MODULE_URL__`, `__GRACIA_STREAMING_BASE_URL__`).
+Add `/// <reference types="@gracia/web-sdk/vite-plugin" />` to `src/vite-env.d.ts`.
+The styled player uses `__GRACIA_MODULE_URL__` automatically. For a custom React UI, pass
+`moduleUrl: __GRACIA_MODULE_URL__` to `useGraciaPlayer`.
 
-Plugin options:
+| Option | Purpose |
+| --- | --- |
+| `bundle` | Select `"core"` or `"aio"`. Required. |
+| `dedupe` | Set `true` to share one copy of React, React DOM, Three.js and `@react-three/fiber`. Pass a list of package names for a [local SDK](examples/react-vite/README.md#peer-resolution-in-this-example). |
+| `distPath` | Local directory with the manifest and bundles. |
+| `manifest` | Manifest object to use in place of the JSON file. |
+| `assetsDir` | Output directory for the WASM module. The default is `assets`. |
+| `baseUrl` | Base URL for the WASM module in production. Set it if the app runs under a subpath. |
+| `wasmDevUrl` | Override the WASM module URL in development. |
+| `wasmBuildUrl` | Override the full WASM module URL in production. |
+| `streamingBaseUrl` | Set `__GRACIA_STREAMING_BASE_URL__` for the styled player's `streaming` prop. |
 
-- `bundle` — `"core"` or `"aio"` (required)
-- `dedupe` — `true` (dedupes `react`, `react-dom`, `three`, `@react-three/fiber`) or an explicit
-  `string[]` of package names
-- `baseUrl` / `assetsDir` / `wasmDevUrl` / `wasmBuildUrl` — override asset paths (pass `baseUrl` or
-  explicit WASM URLs when Vite `base` is not `"/"`)
-- `distPath` / `manifest` — override where `gracia-manifest.json` loads from
-- `streamingBaseUrl` — override the default Gracia market API base URL (for example a dev proxy):
+If you use a proxy, route both the content requests and the playback reports. For example,
+the configuration below sends reports to `/api/market/api/v1/streaming/playback`.
 
 ```ts
-...graciaPlugin({
+const plugins = graciaPlugin({
   bundle: "core",
   streamingBaseUrl: "/api/market/api/v1/streaming/content",
-})
+});
 ```
 
 ## Serve `GraciaWebPlayer.js` (non-Vite)
@@ -174,7 +217,8 @@ Plugin options:
 `GraciaWebPlayer.<hash>.js` is precompiled Emscripten output. Serve it as a static file and never
 process it through a bundler.
 
-Read the manifest at `@gracia/web-sdk/manifest`. Its JSON structure is:
+Read the manifest at `@gracia/web-sdk/manifest`. Each entry has a filename, a SHA-256 hash
+and a size in bytes.
 
 ```json
 {
@@ -184,34 +228,46 @@ Read the manifest at `@gracia/web-sdk/manifest`. Its JSON structure is:
 }
 ```
 
-**Webpack example:**
+### Webpack
+
+Add this plugin to the Webpack configuration.
 
 ```js
+import CopyPlugin from "copy-webpack-plugin";
 import manifest from "@gracia/web-sdk/manifest";
 
 const wasmFile = manifest.wasm.filename;
 
-new CopyPlugin({
-  patterns: [{
-    from: `node_modules/@gracia/web-sdk/dist/${wasmFile}`,
-    to: `assets/${wasmFile}`,
-  }],
-});
+export default {
+  plugins: [
+    new CopyPlugin({
+      patterns: [{
+        from: `node_modules/@gracia/web-sdk/dist/${wasmFile}`,
+        to: `assets/${wasmFile}`,
+      }],
+    }),
+  ],
+};
 ```
 
-Pass the copied URL to the player:
+Use the copied URL in your app. For `useGraciaPlayer`, pass it as `moduleUrl`.
+For the styled player, define `__GRACIA_MODULE_URL__` with `DefinePlugin` or supply a
+stable `moduleFactory` function. Pass the function to the component or the mount helper.
 
-- For `useGraciaPlayer`: `useGraciaPlayer({ containerRef, moduleUrl: \`/assets/${wasmFile}\` })`
-- For `GraciaReactPlayer` or `mountGraciaPlayer`: define `__GRACIA_MODULE_URL__` with `DefinePlugin`
-  or pass `moduleFactory={() => loadGraciaPlayer(\`/assets/${wasmFile}\`)}`
+```js
+import { loadGraciaPlayer } from "@gracia/web-sdk/core";
+import manifest from "@gracia/web-sdk/manifest";
+
+const moduleFactory = () => loadGraciaPlayer(`/assets/${manifest.wasm.filename}`);
+```
 
 ## Cache
 
-Each SDK artifact uses a deterministic 16-hex-character content hash in its filename. Read
+Each of the three bundles uses a 16-digit hexadecimal content hash in its filename. Read
 `manifest.wasm.filename` from `@gracia/web-sdk/manifest` (`dist/gracia-manifest.json`) so upgrades
 automatically fetch the new file. Vite users get this from `graciaPlugin`.
 
-Recommended HTTP `Cache-Control` headers:
+Use these HTTP `Cache-Control` headers.
 
 | Pattern | `Cache-Control` |
 | --- | --- |
@@ -238,60 +294,64 @@ Recommended HTTP `Cache-Control` headers:
 | `useGraciaPlayer(options)` | Manages `GraciaApp` lifecycle and returns reactive state (`playback`, `camera`, `xr`, `open`, `close`, `dispose`) |
 | `useGraciaPlaylist(gracia, options?)` | Multi-source playlist (`next`, `prev`, `goTo`, `loadFromApi`) |
 | `GraciaReactPlayer` | Styled React player component |
-| `mountGraciaPlayer(container, props)` | Vanilla mount helper; returns `{ player, update, unmount, openLocalFile }` |
+| `mountGraciaPlayer(container, props)` | Mounts the styled player and returns `{ player, update, unmount, openLocalFile }` |
 | `GRACIA_PLAYER_DEFAULT_CSS` | Scoped default CSS string |
 | `installGraciaPlayerStyles(target?)` | Installs default CSS into `document.head` or a `ShadowRoot` |
 
 ### Styled player
 
-`GraciaReactPlayer` and `mountGraciaPlayer` share `GraciaPlayerProps`. Pass `sources` or `streaming`
-(`streamingId` + `token`); when both are non-empty, `streaming` wins. Metadata resolves against the
-Gracia market API by default; override only with `graciaPlugin({ streamingBaseUrl })` or
-`buildApiSources(items, baseUrl)`.
+`GraciaReactPlayer` and `mountGraciaPlayer` share `GraciaPlayerProps`.
+See [Sources](#sources) for file and stream formats.
 
 | Prop | Default | Description |
 | --- | --- | --- |
 | `sources` / `streaming` | `[]` | Pre-built `GraciaSource` items, or `streamingId` + `token` pairs |
-| `scenario` | — | Root configuration for a branching pack; see [Branching](#branching) |
-| `controls` | `true` | Built-in playback, scene, and XR UI |
-| `sceneSelector` | `"stepper"` | `"stepper"`, `"tabs"`, or `"menu"` for playlists (forced to `"menu"` when branching) |
+| `scenario` | — | Root configuration for a [branching pack](#branching) |
+| `controls` | `true` | Show the on-screen controls. Use `xrOverlay` for the headset UI. |
+| `sceneSelector` | `"stepper"` | `"stepper"`, `"tabs"` or `"menu"` for playlists. A branching pack always uses `"menu"`. |
 | `cameraControls` | `false` | 2D camera selector (`orbit` / `look`) |
 | `localFiles` | `false` | Adds local open-file button for `.grv`, `.mint`, `.sog`, and paired `<scene>.grv.head` |
 | `muted` | `false` | Initial mute state on first ready only |
-| `xrOverlay` | `{ bannerText: "EARLY BETA" }` | `false` disables in-headset UI; object customizes `bannerText` |
+| `xrOverlay` | `{ bannerText: "EARLY BETA" }` | Set `false` to disable the headset UI or set `bannerText` at mount. |
 | `xrBackend` | `"auto"` | `"auto"`, `"webgpu"`, or `"webgl"` (read at mount) |
-| `xrScale` | `0.85` | XR resolution scale (`0.5`–`1.0`), applied on next XR entry |
+| `xrScale` | `0.85` | XR resolution scale for the next XR session |
 | `moduleFactory` | — | Optional async loader for `GraciaWebPlayer` when `__GRACIA_MODULE_URL__` is not used |
-| `style` / `className` | — | Root styles; customize look with `--gr-player-*` CSS variables |
+| `style` / `className` | — | Root styles and `--gr-player-*` CSS variables |
 | `children` | — | Extra elements or render function `({ gracia, playlist }) => ReactNode` |
 | Callbacks | — | `onReady`, `onProgress`, `onModeChange`, `onXRStart`, `onXREnd`, `onSceneChange`, `onError` |
-| `eventLogger` | — | Structured UI and error logger `{ event?, error? }` |
+| `eventLogger` | — | Optional UI and error callbacks `{ event?, error? }`. These are separate from [playback reports](#analytics-and-privacy). |
 
-Imperative handle (`ref.current` or `mountGraciaPlayer(...).player`): `play`, `pause`, `seek`,
-`open`, `close`, `next`, `prev`, `goTo`, `resetCamera`, `setCameraControls`, `setMode`,
-`toggleFullscreen`, `openLocalFile`, plus readonly `gracia`, `playlist`, and `cameraControlsType`.
+Use `ref.current` in React or `mounted.player` in plain JavaScript. The handle can be
+`null` outside the mount. It provides these methods and read-only properties.
+
+| Task | API |
+| --- | --- |
+| Playback | `play`, `pause`, `seek`, `open`, `close`, `openLocalFile` |
+| Playlist | `next`, `prev`, `goTo` |
+| View | `resetCamera`, `setCameraControls`, `setMode`, `toggleFullscreen` |
+| State | `gracia`, `playlist`, `cameraControlsType` |
 
 For fully custom UI, use `useGraciaPlayer`, `useGraciaPlaylist`, and `XROverlay`.
 
 ### Branching
 
-A pack branches when scenes declare which scenes follow them. At a fork, the viewer selects the
-next scene in 2D or XR. Add these fields to items of `streaming` or `sources`:
+At a fork, the viewer selects the next scene in 2D or XR. Use these fields on each item
+in `streaming` or `sources`.
 
 | Scene field | Description |
 | --- | --- |
-| `sceneOrder` | Unique scene id in the pack (defaults to its 0-based index) |
-| `nextSceneOrders` | Ids of scenes that can follow: unset plays the next item, `[]` ends the story, two or more create a fork |
-| `modalTitle` | Question shown at this scene's fork |
+| `sceneOrder` | Unique numeric scene ID. The default is the zero-based index. The player reserves `-1` for the start prompt. |
+| `nextSceneOrders` | IDs of the next scenes. Omit the field for the next item in the list. Use `[]` to end the story or two or more IDs for a fork. |
+| `modalTitle` | Question at the fork for this scene |
 | `scenarioName` | Choice label that leads to this scene |
 
-Pass `scenario` only when the pack can open at more than one root scene:
+The first scene is the default start. Use `scenario` to select a different start or to offer a choice.
 
 | `scenario` field | Description |
 | --- | --- |
-| `roots` | Scene ids where the story can open (two or more prompt before playback starts) |
-| `defaultRoot` | Opening scene selected on timeout |
-| `modalTitle` | Question shown at the opening fork |
+| `roots` | IDs of possible start scenes. Two or more cause a prompt before playback. |
+| `defaultRoot` | ID of the first choice at the start prompt. The player adds this ID to `roots` if necessary. It selects this choice on timeout. |
+| `modalTitle` | Question at the start prompt |
 
 ```js
 mountGraciaPlayer(root, {
@@ -304,18 +364,17 @@ mountGraciaPlayer(root, {
 });
 ```
 
-`sources` accept the same fields beside `url`. See
-[`examples/plain/pages/branching/index.html`](examples/plain/pages/branching/index.html).
+See the [complete example](examples/plain/pages/branching/index.html).
 
 - A fork prompt appears as the scene ends and holds the last frame. After 15 s with no answer, the
   player takes the first choice.
 - The scene menu lists the path taken and lets the viewer revisit a fork to change their choice.
-  Branching packs always use `"menu"` regardless of `sceneSelector`.
-- A link to a missing scene id stops the player and emits `onError` with phase `"scenario"`.
+- A duplicate scene ID or a link to an unknown scene stops the pack load.
+  The player calls `onError` with phase `"scenario"`.
 - `eventLogger` receives `scenario_prompt` `{ from, reopened }` and `scenario_choose`
   `{ from, to, scenarioName }` (auto-selected countdown choices do not emit `scenario_choose`).
-- `sources`, `streaming`, and `scenario` restart the story when their object identity changes:
-  memoize them.
+- Keep the same `sources`, `streaming` and `scenario` objects between renders.
+  A new object restarts the story.
 
 ### XR
 
@@ -327,11 +386,10 @@ mountGraciaPlayer(root, {
 | `BoundaryRenderer` | `GraciaPlugin` for 2D and XR boundary outline, walls, and fade from source `bounds` |
 | `ModernControls` | VR control panel with play/pause, seek, A/B loop, mute, lock, speed, drag-to-reposition, and theme options (`backgroundColor`, `borderColor`, `tint`) |
 
-**XR resolution scale (`xrScale` / `scale`):** XR projection layers render at `0.85` of native
-resolution by default (`xrScale` on `GraciaReactPlayer`, `mountGraciaPlayer`, `useGraciaPlayer`,
-and `GraciaApp.create`, or `scale` on `GraciaWebPlayer.enterXR`). Lower it (for example `0.70` to
-`0.80`) for heavy scenes to hold headset frame rate, or raise it up to `1.0` for sharper output.
-Changes take effect on the next VR or AR entry.
+XR projection layers use `0.85` of native resolution by default. Set `xrScale` on
+`GraciaReactPlayer`, `mountGraciaPlayer`, `useGraciaPlayer` or `GraciaApp.create`.
+For `GraciaWebPlayer.enterXR`, set `scale`. Try `0.70` to `0.80` for a higher frame rate
+or `1.0` for a sharper image. Changes take effect at the next VR or AR session.
 
 ### Utilities
 
@@ -343,7 +401,6 @@ Changes take effect on the next VR or AR entry.
 | `PLAYBACK_SPEEDS` | Preset slow-motion speeds `[1, 0.75, 0.5, 0.25]` |
 | `screenView(center, origin?)` | Computes a default 2D `{ eye, target }` view from a scene center |
 | `SceneBoundary`, `isValidBounds`, `boundsShape`, `sectorApexShift`, `XR_LOOK`, `SCREEN_LOOK`, `SECTOR_TILT_MAX`, `POLYGON_MAX_CORNERS`, `POLYGON_MAX_LAYERS` | Boundary geometry helpers and constants |
-| `WatchTime`, `watchTime` | Watch-time tracker for Gracia streams |
 
 ## Modes
 
@@ -356,12 +413,11 @@ Changes take effect on the next VR or AR entry.
 
 ## Requirements
 
-- **WebGPU** — `navigator.gpu` is required ([support](https://caniuse.com/webgpu)): Chrome 113+,
-  Edge 113+, Safari 26+ (macOS, iOS, visionOS 26; or WebGPU feature flag on older Safari), Firefox
-  Nightly (flag)
-- **HTTPS** — WebGPU and WebXR require a [secure context](https://developer.mozilla.org/en-US/docs/Web/Security/Secure_Contexts)
-  on non-localhost origins
-- **WebXR** — required for VR and AR modes (Meta Quest Browser, Pico Browser, Apple Vision Pro)
+- Check `navigator.gpu` before you mount the player. The hybrid WebGL2 path also needs
+  [WebGPU](https://caniuse.com/webgpu).
+- Use HTTPS or `localhost` for a [secure context](https://developer.mozilla.org/en-US/docs/Web/Security/Secure_Contexts).
+- For VR or AR, check WebXR support for the requested session type. Start the session
+  from a user action.
 
 ## Gracia Streaming Infrastructure
 
@@ -370,23 +426,25 @@ Gracia hosts and serves volumetric scenes with access control for each scene. Se
 
 ## Analytics and privacy
 
-For scenes streamed from Gracia, the player sends playback reports to Gracia Labs. See
-[PRIVACY.md](PRIVACY.md) for full details.
+The styled player and React hooks use `GraciaApp.open`. It reports playback of Gracia
+streams and direct HTTP or HTTPS video URLs to Gracia Labs. Local files, static scenes
+and independent objects from `app.add()` do not produce playback reports.
+The standalone `GraciaWebPlayer` has no playback reporter.
 
-- **Sent** — content ID, seconds played and played ranges, random IDs for the page load and tab
-- **Never sent** — names, emails, user or account IDs, cookies, page URLs, location
-- **IP address** — used only transiently for rate limits, not stored with reports
-- **Browser storage** — random tab ID in `sessionStorage` under `gr-wt` until the tab closes
-- **Integrators** — do not pass personal data (user IDs, emails, user tokens) to the SDK
+Reports include playback events and the available page origin and path. A stream
+report includes the stream ID and Gracia view token. A direct file report includes
+the file origin and path. The SDK strips URL credentials, query strings and fragments.
+Keep personal data out of SDK inputs and URL paths. Describe the player in your
+privacy notice.
 
-To turn reports off, set this before you open a scene (from the bundle that your app uses, `/core`
-or `/aio`):
+The SDK uses `localStorage` for a random viewer ID (`gr-viewer`) and a queue of
+reports (`gr-outbox`). The [privacy notice](PRIVACY.md) explains the report fields,
+retry period, IP address hash and retention periods.
 
-```js
-import { GraciaApp } from "@gracia/web-sdk/core";
-
-GraciaApp.reportWatchTime = false;
-```
+The SDK has no client switch for playback reports. Contact [Gracia](mailto:support@gracia.ai)
+to disable collection for a partner account. The player can still send requests.
+See [Retention and reporting](PRIVACY.md#retention-and-reporting) and
+[LICENSE, Part A, Section 9](LICENSE).
 
 ## Acknowledgements
 
@@ -395,13 +453,13 @@ integration.
 
 ## License
 
-This repository uses two licenses in [`LICENSE`](./LICENSE):
+[`LICENSE`](./LICENSE) sets the terms for the SDK and the examples.
 
 | Scope | License | Section |
 | --- | --- | --- |
 | **Gracia Web SDK** — `dist/**` (`GraciaWebPlayer`, `GraciaSDK`, `GraciaAIO`, WASM modules, type definitions, and Vite plugin) | Proprietary | [`LICENSE`](./LICENSE) — Part A |
 | **Examples, samples, and documentation** | MIT | [`LICENSE`](./LICENSE) — Part B |
 
-Third-party dependencies keep their own licenses. Demo 4DGS content is for demonstration and
-evaluation only; see [CONTENT-LICENSE](CONTENT-LICENSE). For enterprise licensing, write to
-support@gracia.ai.
+Third-party dependencies keep their own licenses. Demo 4DGS content is for demonstration
+and evaluation only. See [CONTENT-LICENSE](CONTENT-LICENSE). For enterprise terms,
+write to [support@gracia.ai](mailto:support@gracia.ai).

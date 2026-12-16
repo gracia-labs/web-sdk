@@ -1,79 +1,54 @@
-# Gracia — React + Vite Example
+# Gracia Web SDK with React and Vite
 
-Minimal React + TypeScript + Vite app over `@gracia/web-sdk`.
+This TypeScript example uses the styled player, the local SDK bundles and a Vite
+development proxy for Gracia streams.
 
 ## Quick start
 
-From the repository root:
+Stop the plain HTML server first. Both servers use port 6931.
+Run these commands at the repository root.
 
 ```sh
 bun install
 bun run serve:vite
 ```
 
-`serve:vite` installs dependencies inside this example directory before it starts Vite, because
-this example has its own `package.json`.
+The second command installs this example's dependencies and starts Vite.
+To start from this directory, run `bun install` and `bun run dev` here.
 
-Or run directly from this directory:
-
-```sh
-bun install
-bun run dev
-```
-
-Open `https://localhost:6931` (`vite-plugin-mkcert` creates a local HTTPS certificate).
+Open `https://localhost:6931`. The `vite-plugin-mkcert` plugin creates a local
+HTTPS certificate.
 
 ## LAN and device test
 
-WebGPU and WebXR require a [secure context](https://developer.mozilla.org/en-US/docs/Web/Security/Secure_Contexts).
-`localhost` counts as secure, whereas LAN IP addresses such as `192.168.x.x` require HTTPS. With
-`vite-plugin-mkcert`, open `https://<your-lan-ip>:6931` on a phone, tablet, or headset on the same
-network.
+For a phone, tablet or headset on the same network, run `bun run dev --host`
+from this directory. Open the HTTPS network URL that Vite prints. The device must
+trust the certificate for that address. See [browser requirements](../../README.md#requirements).
 
 ## Integration
 
-```ts
-// vite.config.ts
-import { graciaPlugin } from "@gracia/web-sdk/vite-plugin";
-import react from "@vitejs/plugin-react";
-import { defineConfig } from "vite";
-import mkcert from "vite-plugin-mkcert";
-
-export default defineConfig({
-  plugins: [react(), mkcert(), ...graciaPlugin({ bundle: "core", dedupe: true })],
-});
-```
-
-Add `/// <reference types="@gracia/web-sdk/vite-plugin" />` in `src/vite-env.d.ts` so TypeScript
-knows `__GRACIA_MODULE_URL__` and `__GRACIA_STREAMING_BASE_URL__`.
-
-`graciaPlugin` performs five tasks:
-
-- Reads `dist/gracia-manifest.json` from the installed SDK
-- Maps `@gracia/web-sdk/core`, `/aio`, and `/wasm` to their hashed artifacts
-- Serves `GraciaWebPlayer.<hash>.js` in dev and copies it to `assets/` on build
-- Injects `__GRACIA_MODULE_URL__` (and `__GRACIA_STREAMING_BASE_URL__` when set)
-- Applies `dedupe` so React, Three.js, and R3F resolve to one instance
+For a new app, start with the [Vite plugin](../../README.md#vite-plugin-recommended).
+This example adds a local SDK path, HTTPS and a proxy in [vite.config.ts](vite.config.ts).
+The [Vite type reference](src/vite-env.d.ts) declares `__GRACIA_MODULE_URL__` and
+`__GRACIA_STREAMING_BASE_URL__` for TypeScript.
 
 ### Peer resolution in this example
 
-In a normal app installed from git, `dedupe: true` (`react`, `react-dom`, `three`,
-`@react-three/fiber`) is enough because the SDK sits inside your app's `node_modules`.
+[package.json](package.json) links the SDK with `file:../..`. The bundle lives outside
+the app. Vite can look for its imports outside this app's `node_modules`.
 
-This example links the SDK with `file:../..` outside its own directory, so Vite resolves bare
-imports in `../../dist/` outside this app's `node_modules`. For that reason `vite.config.ts` passes
-`distPath` and lists all seven peer packages in `dedupe` (`@react-three/uikit`,
-`@pmndrs/pointer-events`, and `@preact/signals-core` too), and `package.json` lists
-`@preact/signals-core` directly so it hoists to top-level `node_modules`.
+The plugin uses `distPath` to read [the local manifest](../../dist/gracia-manifest.json).
+Its `dedupe` list names all seven [core dependencies](../../README.md#install) so that
+Vite resolves each one from this app. Keep `@preact/signals-core` in the app's direct
+dependencies.
 
-### App entry (`src/App.tsx`)
+### App entry
 
-`src/main.tsx` checks `navigator.gpu` before it mounts `<App />` inside `<StrictMode>`.
-`src/App.tsx` renders `<GraciaReactPlayer>` with memoized style and logger objects:
+[main.tsx](src/main.tsx) checks `navigator.gpu` before it mounts the app in React
+Strict Mode. [App.tsx](src/App.tsx) stores the stream list in state. It defines
+the styles and the logger outside the component.
 
 ```tsx
-import { GraciaReactPlayer } from "@gracia/web-sdk/core";
-
 <GraciaReactPlayer
   streaming={streaming}
   localFiles
@@ -84,17 +59,29 @@ import { GraciaReactPlayer } from "@gracia/web-sdk/core";
 />
 ```
 
-`GraciaReactPlayer` reads `__GRACIA_MODULE_URL__` automatically; do not pass `moduleUrl`. For
-custom controls instead of the styled player, use `useGraciaPlayer({ containerRef, moduleUrl: __GRACIA_MODULE_URL__ })`.
+The styled player uses `__GRACIA_MODULE_URL__` automatically. For a custom UI, use
+`useGraciaPlayer({ containerRef, moduleUrl: __GRACIA_MODULE_URL__ })`.
 
-## Demo-only config
+## Demo API and playback reports
 
-This example proxies `/api/market` in `vite.config.ts`, passes
-`streamingBaseUrl: "/api/market/api/v1/streaming/content"`, and loads public demo streams in
-`src/App.tsx`. Remove the proxy and demo loader in your own app; the default streaming base URL
-targets the Gracia market API directly.
+The Vite development server removes the `/api/market` prefix and forwards requests
+to `https://market.gracia.ai`.
 
-## Peer dependencies
+| Request | Local path |
+| --- | --- |
+| Demo list from `App.tsx` | `/api/market/api/v1/demo` |
+| Content base URL from `streamingBaseUrl` | `/api/market/api/v1/streaming/content` |
+| Playback reports for these streams | `POST /api/market/api/v1/streaming/playback` |
 
-This example pins React 19, Three.js 0.187, `@react-three/fiber` 9, and `@react-three/uikit` 1 to
-match the optional peer versions declared in the root `package.json`.
+The example's `eventLogger` writes UI events and errors to the console. It has no
+effect on [playback reports](../../README.md#analytics-and-privacy). Read the
+[privacy notice](../../PRIVACY.md) before deployment.
+
+## Production build
+
+Run `bun run build` in this directory. The output includes the static WASM module.
+It does not include the Vite development proxy.
+
+Replace the demo loader and token with your own stream list and Gracia view tokens.
+Remove `streamingBaseUrl` to use the Gracia market API directly. If you keep the
+custom URL, configure the production proxy for both content and playback requests.
