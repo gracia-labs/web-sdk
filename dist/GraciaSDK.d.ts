@@ -521,6 +521,7 @@ declare class SplatsObject extends Mesh<BufferGeometry<three.NormalBufferAttribu
     syncAudio(renderer: any, scene: any, camera: any, xrCam?: null): any;
     syncObject(effectivelyVisible: any): void;
     updateBounds(): void;
+    dispose(): void;
     [Symbol.dispose](): void;
     #private;
 }

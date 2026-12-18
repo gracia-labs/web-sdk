@@ -5,10 +5,10 @@
     "exports": {
         "./core": {
             "types": "./dist/GraciaSDK.d.ts",
-            "default": "./dist/GraciaSDK.a2622fa8576701c2.js"
+            "default": "./dist/GraciaSDK.e7d75c85b907a1eb.js"
         },
         "./aio": {
-            "default": "./dist/GraciaAIO.6fdce18f9003bfd8.js"
+            "default": "./dist/GraciaAIO.cf0747cf445dc757.js"
         },
         "./wasm": {
             "types": "./dist/GraciaWebPlayer.d.ts",
