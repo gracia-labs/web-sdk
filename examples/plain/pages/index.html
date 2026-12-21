@@ -6,7 +6,7 @@
     <title>Gracia Player</title>
     <script type="importmap">{ "imports": {
         "@gracia/web-sdk/aio": "/dist/GraciaAIO.__SDK_HASH__.js",
-        "@gracia/web-sdk/wasm": "/dist/GraciaWebCore.__WASM_HASH__.js"
+        "@gracia/web-sdk/wasm": "/dist/GraciaWebPlayer.__WASM_HASH__.js"
     } }</script>
     <style>
         *, *::before, *::after { box-sizing: border-box; }
@@ -15,7 +15,7 @@
         #player { position: fixed; top: 0; left: 0; right: 0; bottom: 0; }
         .page-status {
             position: fixed;
-            top: 16px;
+            top: 74px;
             left: 50%;
             z-index: 50;
             max-width: min(420px, calc(100vw - 32px));
@@ -35,10 +35,200 @@
             color: rgba(255,255,255,.92);
         }
         .page-status[hidden] { display: none; }
+        .backend-switch-wrap {
+            position: fixed;
+            top: 16px;
+            left: 50%;
+            z-index: 20;
+            transform: translateX(-50%);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 4px;
+            pointer-events: none;
+        }
+        .backend-switch-wrap[hidden] { display: none; }
+        .backend-switch {
+            display: inline-flex;
+            padding: 3px;
+            gap: 2px;
+            border: 1px solid rgba(255,255,255,.12);
+            border-radius: 999px;
+            background: rgba(24,26,30,.72);
+            backdrop-filter: blur(12px);
+            box-shadow: 0 4px 20px rgba(0,0,0,.28);
+            pointer-events: auto;
+        }
+        .backend-note {
+            font: 400 11px/1.2 system-ui, sans-serif;
+            color: rgba(233,242,255,.55);
+            text-shadow: 0 1px 4px rgba(0,0,0,.75);
+            white-space: nowrap;
+        }
+        .backend-switch-wrap[data-active="hw"] .backend-note {
+            color: rgba(233,242,255,.82);
+        }
+        .backend-switch button {
+            border: 0;
+            border-radius: 999px;
+            padding: 5px 12px;
+            background: transparent;
+            color: rgba(233,242,255,.65);
+            font: 600 12px/1.2 system-ui, sans-serif;
+            cursor: pointer;
+            transition: background .15s, color .15s;
+        }
+        .backend-switch button:hover { color: #fff; }
+        .backend-switch button[aria-pressed="true"] {
+            background: rgba(255,255,255,.16);
+            color: #fff;
+        }
+        .backend-bar {
+            position: relative;
+            display: inline-flex;
+            align-items: center;
+        }
+        .cap-btn {
+            position: absolute;
+            left: calc(100% + 6px);
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 30px;
+            height: 30px;
+            padding: 0;
+            border: 1px solid rgba(255,255,255,.12);
+            border-radius: 999px;
+            background: rgba(24,26,30,.72);
+            backdrop-filter: blur(12px);
+            box-shadow: 0 4px 20px rgba(0,0,0,.28);
+            color: rgba(233,242,255,.65);
+            cursor: pointer;
+            pointer-events: auto;
+            transition: background .15s, color .15s, border-color .15s;
+        }
+        .cap-btn:hover,
+        .cap-btn[aria-expanded="true"] {
+            background: rgba(38,40,45,.86);
+            color: #fff;
+        }
+        .cap-btn[data-modified="true"] {
+            color: #60a5fa;
+            border-color: rgba(96,165,250,.45);
+        }
+        .cap-menu {
+            display: inline-flex;
+            align-items: center;
+            gap: 12px;
+            margin-top: 2px;
+            padding: 5px 12px;
+            border: 1px solid rgba(255,255,255,.12);
+            border-radius: 999px;
+            background: rgba(24,26,30,.86);
+            backdrop-filter: blur(12px);
+            box-shadow: 0 8px 24px rgba(0,0,0,.4);
+            font: 500 12px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace;
+            color: rgba(233,242,255,.88);
+            pointer-events: auto;
+            white-space: nowrap;
+        }
+        .cap-menu[hidden] { display: none; }
+        .cap-menu label {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            cursor: pointer;
+            user-select: none;
+        }
+        .cap-menu label.disabled {
+            opacity: 0.42;
+            cursor: not-allowed;
+        }
+        .cap-menu input { margin: 0; accent-color: #60a5fa; cursor: inherit; }
+        .cap-sep {
+            width: 1px;
+            height: 14px;
+            background: rgba(255,255,255,.16);
+        }
+        .cap-res {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            user-select: none;
+        }
+        .cap-res input[type="range"] {
+            width: 88px;
+            height: 16px;
+            cursor: pointer;
+        }
+        .cap-res-val {
+            min-width: 34px;
+            padding: 0;
+            border: 0;
+            background: transparent;
+            color: inherit;
+            font: inherit;
+            text-align: right;
+            cursor: default;
+        }
+        .cap-res-val[data-modified="true"] {
+            color: #60a5fa;
+            cursor: pointer;
+        }
     </style>
+    <script>
+        (() => {
+            const defs = [
+                { key: 'cap1', feature: 'shader-f16' },
+                { key: 'cap2', feature: 'subgroups' },
+            ];
+            const p = new URLSearchParams(location.search);
+            const strip = new Set();
+            for (const { key, feature } of defs) {
+                if (p.get(key) === '0') strip.add(feature);
+            }
+            const rawScale = p.get('scale');
+            const parsed = rawScale != null && rawScale !== '' ? Number(rawScale) : NaN;
+            const scale = Number.isFinite(parsed) ? Math.min(1, Math.max(0.5, Math.round(parsed * 100) / 100)) : null;
+            const state = { defs, strip, scale, real: null, active: null, onUpdate: null };
+            window.__graciaCaps = state;
+            if (typeof GPUAdapter === 'undefined') return;
+            const origReq = GPUAdapter.prototype.requestDevice;
+            GPUAdapter.prototype.requestDevice = async function(desc) {
+                state.real = Object.fromEntries(defs.map(({ key, feature }) => [key, Boolean(this.features?.has(feature))]));
+                let next = desc;
+                if (strip.size && desc?.requiredFeatures) {
+                    next = {
+                        ...desc,
+                        requiredFeatures: [...desc.requiredFeatures].filter((f) => !strip.has(f)),
+                    };
+                }
+                const dev = await origReq.call(this, next);
+                state.active = Object.fromEntries(defs.map(({ key, feature }) => [key, Boolean(dev.features?.has(feature))]));
+                state.onUpdate?.();
+                return dev;
+            };
+        })();
+    </script>
 </head>
 <body>
     <div id="player"></div>
+    <div id="backendSwitch" class="backend-switch-wrap" data-active="pw">
+        <div class="backend-bar">
+            <div class="backend-switch" role="group" aria-label="Renderer backend">
+                <button type="button" data-backend="pw" aria-pressed="true">WebGPU</button>
+                <button type="button" data-backend="hw" aria-pressed="false" title="WebGL supports up to 512k splats">WebGL</button>
+            </div>
+            <button id="capBtn" class="cap-btn" type="button" aria-label="Settings" aria-expanded="false" aria-controls="capMenu" title="Settings">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <circle cx="12" cy="12" r="3"></circle>
+                    <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 .92-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51.92H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+                </svg>
+            </button>
+        </div>
+        <span class="backend-note">WebGL supports up to 512k splats</span>
+        <div id="capMenu" class="cap-menu" hidden></div>
+    </div>
     <div id="status" class="page-status" hidden></div>
 
     <script type="module">
@@ -52,6 +242,120 @@
 
         const root = document.getElementById('player');
         const status = document.getElementById('status');
+        const backendSwitch = document.getElementById('backendSwitch');
+        const capBtn = document.getElementById('capBtn');
+        const capMenu = document.getElementById('capMenu');
+        const params = new URLSearchParams(location.search);
+        const initialBackend = params.get('backend') === 'webgl' || params.get('mode') === 'hw' ? 'hw' : 'pw';
+        const initialScene = params.has('scene') ? Number(params.get('scene')) : -1;
+        let currentSceneIndex = 0;
+        let activeMode = 'pw';
+        let firstReady = false;
+
+        const capState = window.__graciaCaps;
+        const capControls = new Map();
+        const DEFAULT_XR_SCALE = 0.85;
+        const syncScaleUrl = () => {
+            const next = new URL(location.href);
+            if (capState.scale == null) next.searchParams.delete('scale');
+            else next.searchParams.set('scale', capState.scale.toFixed(2));
+            history.replaceState(null, '', next);
+        };
+        const reloadWithCaps = () => {
+            const next = new URL(location.href);
+            for (const { key } of capState.defs) {
+                if (capControls.get(key).input.checked) next.searchParams.delete(key);
+                else next.searchParams.set(key, '0');
+            }
+            if (capState.scale == null) next.searchParams.delete('scale');
+            else next.searchParams.set('scale', capState.scale.toFixed(2));
+            if (activeMode === 'hw') {
+                next.searchParams.set('backend', 'webgl');
+                next.searchParams.delete('mode');
+            } else {
+                next.searchParams.delete('backend');
+                next.searchParams.delete('mode');
+            }
+            if (currentSceneIndex > 0) next.searchParams.set('scene', String(currentSceneIndex));
+            else next.searchParams.delete('scene');
+            location.replace(next.toString());
+        };
+        let resInput = null;
+        let resVal = null;
+        if (capState) {
+            for (const { key } of capState.defs) {
+                const label = document.createElement('label');
+                const input = document.createElement('input');
+                input.type = 'checkbox';
+                input.id = key;
+                input.addEventListener('change', reloadWithCaps);
+                label.append(input, key);
+                capMenu.append(label);
+                capControls.set(key, { label, input });
+            }
+            const sep = document.createElement('span');
+            sep.className = 'cap-sep';
+            sep.setAttribute('aria-hidden', 'true');
+            const resWrap = document.createElement('span');
+            resWrap.className = 'cap-res';
+            resWrap.title = 'XR resolution scale (applies on next VR/AR entry)';
+            resInput = document.createElement('input');
+            resInput.type = 'range';
+            resInput.id = 'xrRes';
+            resInput.min = '0.5';
+            resInput.max = '1';
+            resInput.step = '0.05';
+            resInput.setAttribute('aria-label', 'XR resolution scale');
+            resVal = document.createElement('button');
+            resVal.type = 'button';
+            resVal.className = 'cap-res-val';
+            resInput.addEventListener('input', () => {
+                capState.scale = Math.round(Number(resInput.value) * 100) / 100;
+                syncScaleUrl();
+                syncCapUI();
+                applyProps();
+            });
+            resVal.addEventListener('click', () => {
+                if (capState.scale == null) return;
+                capState.scale = null;
+                syncScaleUrl();
+                syncCapUI();
+                applyProps();
+            });
+            resWrap.append('xr res', resInput, resVal);
+            capMenu.append(sep, resWrap);
+        }
+        const setCapMenuOpen = (open) => {
+            capMenu.hidden = !open;
+            capBtn.setAttribute('aria-expanded', String(open));
+        };
+        const syncCapUI = () => {
+            if (!capState) return;
+            capBtn.dataset.modified = String(capState.strip.size > 0 || capState.scale != null);
+            for (const { key, feature } of capState.defs) {
+                const { label, input } = capControls.get(key);
+                const avail = capState.real ? capState.real[key] : true;
+                input.disabled = !avail;
+                label.classList.toggle('disabled', !avail);
+                label.title = avail ? '' : 'Not supported';
+                input.checked = capState.active ? capState.active[key] : (avail && !capState.strip.has(feature));
+            }
+            if (resInput && resVal) {
+                const shown = capState.scale ?? DEFAULT_XR_SCALE;
+                resInput.value = shown.toFixed(2);
+                resVal.textContent = shown.toFixed(2);
+                resVal.dataset.modified = String(capState.scale != null);
+                resVal.title = capState.scale != null ? 'Click to reset to default' : 'Default (0.85)';
+            }
+        };
+        if (capState) capState.onUpdate = syncCapUI;
+        syncCapUI();
+        capBtn.addEventListener('click', () => setCapMenuOpen(capMenu.hidden));
+        document.addEventListener('pointerdown', (event) => {
+            if (!capMenu.hidden && !capMenu.contains(event.target) && !capBtn.contains(event.target)) {
+                setCapMenuOpen(false);
+            }
+        });
 
         const localFilesEnabled = !DEMO_DOMAIN;
 
@@ -71,10 +375,8 @@
         }
 
         let loadedSources = [];
-        let cameraControlsEnabled = false;
+        let cameraControlsEnabled = true;
         let currentSource = null;
-        let activeMode = 'pw';
-        let firstReady = false;
         let sessionStartTime = 0;
         let maxSceneOpened = 0;
 
@@ -130,12 +432,26 @@
             });
         };
 
+        const syncBackendUI = (mode) => {
+            const isXR = mode === 'vr' || mode === 'ar';
+            backendSwitch.hidden = isXR;
+            if (isXR) {
+                setCapMenuOpen(false);
+                return;
+            }
+            backendSwitch.dataset.active = mode;
+            for (const btn of backendSwitch.querySelectorAll('button[data-backend]')) {
+                btn.setAttribute('aria-pressed', String(btn.dataset.backend === mode));
+            }
+        };
+
         const syncMode = (mode) => {
             if (!mode || mode === activeMode) return;
-            if ((mode === 'vr' || mode === 'ar') && activeMode === 'pw') {
+            if ((mode === 'vr' || mode === 'ar') && (activeMode === 'pw' || activeMode === 'hw')) {
                 track('player_streaming_launch_in_vr_clicked');
             }
             activeMode = mode;
+            syncBackendUI(mode);
         };
 
         const baseProps = () => ({
@@ -145,14 +461,20 @@
             sceneSelector: 'menu',
             controls: true,
             cameraControls: cameraControlsEnabled,
+            xrScale: capState?.scale ?? undefined,
             style: { borderRadius: 0 },
             onReady: () => {
-                if (!firstReady) sessionStartTime = Date.now();
+                if (!firstReady) {
+                    sessionStartTime = Date.now();
+                    if (initialBackend === 'hw') void player.player?.setMode('hw');
+                }
                 firstReady = true;
                 track('streaming_launch_success', { source: 'vega' });
             },
+            onModeChange: (mode) => syncMode(mode),
             onSceneChange: (source, index) => {
                 currentSource = source;
+                currentSceneIndex = index;
                 maxSceneOpened = Math.max(maxSceneOpened, index + 1);
                 track('streaming_loading', { scene_index: index + 1 });
             },
@@ -169,6 +491,13 @@
         const player = mountGraciaPlayer(root, { ...baseProps(), sources: [] });
         const applyProps = () => player.update(baseProps());
 
+        backendSwitch.addEventListener('click', (event) => {
+            const btn = event.target.closest('button[data-backend]');
+            if (!btn) return;
+            const target = btn.dataset.backend;
+            void player.player?.setMode(target).catch((err) => showStatus(formatError(err), 'error'));
+        });
+
         const isTextInputTarget = (target) => {
             if (!(target instanceof HTMLElement)) return false;
             return ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable;
@@ -180,6 +509,10 @@
         };
 
         document.addEventListener('keydown', (event) => {
+            if (event.key === 'Escape' && !capMenu.hidden) {
+                setCapMenuOpen(false);
+                return;
+            }
             if (event.code !== 'KeyM' || event.ctrlKey || event.metaKey || event.altKey) return;
             if (isTextInputTarget(event.target)) return;
             event.preventDefault();
@@ -258,6 +591,9 @@
 
             applyProps();
             clearStatus();
+            if (initialScene > 0 && initialScene < loadedSources.length) {
+                setTimeout(() => player.player?.goTo?.(initialScene), 0);
+            }
 
             if (anyFailed) {
                 showStatus('Some content feeds failed; showing partial playlist.');

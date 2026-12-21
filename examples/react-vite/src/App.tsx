@@ -53,6 +53,7 @@ export default function App() {
       <GraciaReactPlayer
         streaming={streaming}
         localFiles
+        cameraControls
         style={playerStyle}
         eventLogger={playerLogger}
         sceneSelector="menu"

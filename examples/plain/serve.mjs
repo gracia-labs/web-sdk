@@ -51,8 +51,7 @@ const resolve = (pathname) => {
     if (existsSync(indexed)) return indexed;
 
     if (!leaf.endsWith(".html")) return join(PUBLIC, leaf);
-    const internal = join(PAGES, `__${leaf}`);
-    return existsSync(internal) ? internal : inPages;
+    return inPages;
 };
 
 const patchHtml = (html) => {

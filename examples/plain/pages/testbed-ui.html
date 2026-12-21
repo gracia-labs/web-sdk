@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Gracia — XR UI Testbed</title>
+    <script type="importmap">{ "imports": {
+        "@gracia/web-sdk/aio": "/dist/GraciaAIO.__SDK_HASH__.js"
+    } }</script>
+    <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { height: 100%; }
+    body {
+        font: 500 12px/1.4 system-ui, sans-serif;
+        background: #141416; color: #ddd;
+        display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px;
+        padding: 16px;
+    }
+    .bar {
+        display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px;
+        padding: 8px 14px; border: 1px solid rgba(255,255,255,.12); border-radius: 10px;
+        background: rgba(255,255,255,.04);
+    }
+    .field { display: inline-flex; align-items: center; gap: 6px; color: #aaa; }
+    .field input[type="color"] {
+        width: 24px; height: 24px; padding: 0; border: 1px solid rgba(255,255,255,.25);
+        border-radius: 4px; background: transparent; cursor: pointer;
+    }
+    .sep { width: 1px; height: 18px; background: rgba(255,255,255,.12); }
+    button {
+        padding: 5px 11px; border: 1px solid rgba(255,255,255,.18); border-radius: 6px;
+        background: transparent; color: #bbb; font: inherit; cursor: pointer; transition: all .15s;
+    }
+    button:hover { border-color: rgba(255,255,255,.4); color: #fff; }
+    button.active { background: rgba(255,255,255,.15); border-color: #fff; color: #fff; }
+    #wrap canvas {
+        display: block; max-width: calc(100vw - 32px); height: auto !important;
+        cursor: crosshair; border: 1px solid rgba(255,255,255,.12); border-radius: 4px;
+    }
+    </style>
+</head>
+<body>
+    <div class="bar">
+        <label class="field">Background <input type="color" id="bgColor"></label>
+        <label class="field">Border <input type="color" id="borderColor"></label>
+        <label class="field">Text / Icons <input type="color" id="tintColor"></label>
+        <button type="button" id="resetTheme">Reset</button>
+        <div class="sep"></div>
+        <button type="button" id="toggleStrip">Strip: OFF</button>
+        <button type="button" id="toggleLoading">Loading: OFF</button>
+    </div>
+    <div id="wrap"></div>
+
+    <script type="module">
+    import { ENV_PRESETS, envCoefsFromPreset, ModernControls, THREE } from '@gracia/web-sdk/aio';
+
+    const DEFAULT_THEME = { backgroundColor: '#000000', borderColor: '#ffffff', tint: '#ffffff' };
+
+    const qs = new URLSearchParams(location.search);
+    const hex = (v, fallback) => (v && /^#?[0-9a-f]{6}$/i.test(v) ? (v.startsWith('#') ? v : `#${v}`) : fallback);
+    const theme = {
+        backgroundColor: hex(qs.get('bg'), DEFAULT_THEME.backgroundColor),
+        borderColor: hex(qs.get('border'), DEFAULT_THEME.borderColor),
+        tint: hex(qs.get('tint'), DEFAULT_THEME.tint),
+    };
+
+    const bgInput = document.getElementById('bgColor');
+    const borderInput = document.getElementById('borderColor');
+    const tintInput = document.getElementById('tintColor');
+    const wrap = document.getElementById('wrap');
+
+    const syncInputs = () => {
+        bgInput.value = theme.backgroundColor;
+        borderInput.value = theme.borderColor;
+        tintInput.value = theme.tint;
+    };
+
+    const ENV_NAMES = Object.keys(ENV_PRESETS);
+    const fmt = (t) => (!Number.isFinite(t) || t < 0 ? '0:00' : `${~~(t / 60)}:${String(~~t % 60).padStart(2, '0')}`);
+
+    const player = {
+        isPlaying: false, currentTime: 30, duration: 120, isBuffering: false,
+        play() { this.isPlaying = true; },
+        pause() { this.isPlaying = false; },
+        seek(t) { this.currentTime = Math.max(0, Math.min(this.duration, t)); },
+        setEnvLighting() {}, clearEnvLighting() {},
+    };
+
+    const sources = ['Beach', 'City', 'Forest', 'Mountains', 'Space'].map((label) => ({ label }));
+    let presetIdx = ENV_NAMES.indexOf('off');
+    let muted = false, locked = false, scaleLocked = true, loading = false, strip = false, sceneIdx = 0;
+    let controls = null, raf = 0;
+
+    function mount() {
+        cancelAnimationFrame(raf);
+        controls?.quad.dispose();
+        wrap.innerHTML = '';
+
+        controls = new ModernControls(THREE, { strip, ...theme });
+        controls.onPlayPause = () => { if (!player.isBuffering) player.isPlaying ? player.pause() : player.play(); };
+        controls.onSeek = (v) => player.seek(v * player.duration);
+        controls.onPresetCycle = () => {
+            presetIdx = (presetIdx + 1) % ENV_NAMES.length;
+            const data = ENV_PRESETS[ENV_NAMES[presetIdx]];
+            data ? player.setEnvLighting(envCoefsFromPreset(data), 1.0) : player.clearEnvLighting();
+        };
+        controls.onSceneNav = (dir) => { sceneIdx = Math.max(0, Math.min(sources.length - 1, sceneIdx + dir)); };
+        controls.onMuteToggle = () => { muted = !muted; };
+        controls.onScaleLockToggle = () => { scaleLocked = !scaleLocked; };
+        controls.onLockToggle = () => { locked = !locked; };
+        controls.onReset = () => console.log('[testbed] reset');
+        controls.onExit = () => console.log('[testbed] exit');
+
+        controls.quad.initFlat();
+        const canvas = controls.quad.canvas;
+        canvas.style.width = `${controls.quad.pixelWidth * 1.5}px`;
+        canvas.style.height = `${controls.quad.pixelHeight * 1.5}px`;
+        wrap.appendChild(canvas);
+
+        let prev = performance.now();
+        (function loop(now) {
+            raf = requestAnimationFrame(loop);
+            const dt = (now - prev) / 1000; prev = now;
+            if (player.isPlaying) player.currentTime = (player.currentTime + dt) % player.duration;
+
+            controls.update({
+                loading,
+                spinning: player.isBuffering,
+                muted,
+                locked,
+                scaleLocked,
+                playing: player.isPlaying,
+                progress: Math.max(0, Math.min(1, player.currentTime / (player.duration || 1))),
+                timeText: `${fmt(player.currentTime)} / ${fmt(player.duration)}`,
+                presetName: ENV_NAMES[presetIdx].toUpperCase(),
+                sceneText: `${sceneIdx + 1}/${sources.length}`,
+                sceneLabel: sources[sceneIdx].label.toUpperCase(),
+                bannerText: 'EARLY BETA, 80+ MBPS INTERNET SPEED REQUIRED',
+                scenario: strip
+                    ? { chips: sources.map((s, i) => ({ order: i, label: String(i + 1), isActive: i === sceneIdx })) }
+                    : null,
+            });
+            controls.render(dt);
+            controls.quad.renderFlat();
+        })(prev);
+    }
+
+    const updateTheme = () => {
+        theme.backgroundColor = bgInput.value;
+        theme.borderColor = borderInput.value;
+        theme.tint = tintInput.value;
+        syncInputs();
+        mount();
+    };
+    bgInput.oninput = borderInput.oninput = tintInput.oninput = updateTheme;
+
+    document.getElementById('resetTheme').onclick = () => {
+        Object.assign(theme, DEFAULT_THEME);
+        syncInputs();
+        mount();
+    };
+
+    document.getElementById('toggleStrip').onclick = (e) => {
+        strip = !strip;
+        e.target.textContent = `Strip: ${strip ? 'ON' : 'OFF'}`;
+        e.target.classList.toggle('active', strip);
+        mount();
+    };
+    document.getElementById('toggleLoading').onclick = (e) => {
+        loading = !loading;
+        e.target.textContent = `Loading: ${loading ? 'ON' : 'OFF'}`;
+        e.target.classList.toggle('active', loading);
+    };
+
+    syncInputs();
+    mount();
+    </script>
+</body>
+</html>

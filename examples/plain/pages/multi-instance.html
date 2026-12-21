@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Gracia — Multi-Instance</title>
+    <script type="importmap">{ "imports": {
+        "@gracia/web-sdk/aio": "/dist/GraciaAIO.__SDK_HASH__.js",
+        "@gracia/web-sdk/wasm": "/dist/GraciaWebPlayer.__WASM_HASH__.js"
+    } }</script>
+    <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { height: 100%; overflow: hidden; background: #000; color: #fff; font: 500 12px/1.4 system-ui, sans-serif; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; height: 100%; background: rgba(255,255,255,.12); }
+    @media (max-width: 720px) { .grid { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; } }
+    .pane { position: relative; background: #000; overflow: hidden; }
+    .pane:hover { outline: 1px solid rgba(255,255,255,.22); outline-offset: -1px; }
+    .pane canvas { display: block; width: 100%; height: 100%; cursor: grab; touch-action: none; }
+    .pane canvas:active { cursor: grabbing; }
+    .hud {
+        position: absolute; top: 12px; left: 12px; right: 12px; z-index: 2;
+        display: flex; align-items: center; gap: 6px; pointer-events: none;
+    }
+    .pill {
+        display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px;
+        border: 1px solid rgba(255,255,255,.14); border-radius: 999px;
+        background: rgba(16,16,18,.72); backdrop-filter: blur(12px); pointer-events: auto;
+    }
+    .tag { font-weight: 600; letter-spacing: .04em; opacity: .9; }
+    .time { margin-left: auto; color: rgba(255,255,255,.65); font-variant-numeric: tabular-nums; }
+    button {
+        border: 0; border-radius: 999px; padding: 4px 10px; cursor: pointer;
+        background: rgba(255,255,255,.1); color: #fff; font: inherit; transition: background .15s;
+    }
+    button:hover { background: rgba(255,255,255,.22); }
+    .seg { display: inline-flex; padding: 2px; gap: 2px; border-radius: 999px; background: rgba(255,255,255,.08); }
+    .seg button { padding: 2px 8px; background: transparent; color: rgba(255,255,255,.65); }
+    .seg button:hover { color: #fff; }
+    .seg button[aria-pressed="true"] { background: rgba(255,255,255,.22); color: #fff; }
+    </style>
+</head>
+<body>
+<div class="grid">
+    <section class="pane" id="paneA">
+        <div class="hud">
+            <div class="pill">
+                <span class="tag">A</span>
+                <button type="button" data-act="play">Pause</button>
+                <span class="seg" role="group" aria-label="Camera mode">
+                    <button type="button" data-cam="orbit" aria-pressed="true">Orbit</button>
+                    <button type="button" data-cam="look" aria-pressed="false">Look</button>
+                </span>
+                <button type="button" data-act="reset">Reset</button>
+                <button type="button" data-act="open">File&hellip;</button>
+            </div>
+            <div class="pill time" data-time>Loading&hellip;</div>
+        </div>
+        <canvas></canvas>
+    </section>
+    <section class="pane" id="paneB">
+        <div class="hud">
+            <div class="pill">
+                <span class="tag">B</span>
+                <button type="button" data-act="play">Pause</button>
+                <span class="seg" role="group" aria-label="Camera mode">
+                    <button type="button" data-cam="orbit" aria-pressed="true">Orbit</button>
+                    <button type="button" data-cam="look" aria-pressed="false">Look</button>
+                </span>
+                <button type="button" data-act="reset">Reset</button>
+                <button type="button" data-act="open">File&hellip;</button>
+            </div>
+            <div class="pill time" data-time>Loading&hellip;</div>
+        </div>
+        <canvas></canvas>
+    </section>
+</div>
+<input type="file" id="fileInput" accept=".mint,.grv,.sog" hidden>
+
+<script type="module">
+import { loadGraciaPlayer } from '@gracia/web-sdk/aio';
+
+const DEFAULT_SRC = {
+    url: 'https://gstatic.gracia.ai/vega/MMA_s10_t4_1794_2570_streaming_cutted.mint',
+};
+
+const Player = await loadGraciaPlayer();
+const device = await Player.requestDevice();
+const format = navigator.gpu.getPreferredCanvasFormat();
+
+const fileInput = document.getElementById('fileInput');
+let fileTarget = null;
+const fileSource = (file) => {
+    const lower = file.name.toLowerCase();
+    return lower.endsWith('.sog')
+        ? { file, type: 'static' }
+        : { file, ...(lower.endsWith('.grv') && { type: 'grv' }) };
+};
+
+async function createPane(el, src, initialYaw) {
+    const canvas = el.querySelector('canvas');
+    const timeEl = el.querySelector('[data-time]');
+    const playBtn = el.querySelector('[data-act="play"]');
+    const surface = canvas.getContext('webgpu');
+    surface.configure({ device, format, alphaMode: 'premultiplied' });
+
+    const player = await Player.create({ device, format });
+    player.camera.attach(canvas);
+    await player.add(src);
+    player.play();
+
+    let yawApplied = false;
+    const syncSize = () => {
+        const dpr = Math.min(devicePixelRatio || 1, 2);
+        const w = Math.max(1, Math.round(canvas.clientWidth * dpr));
+        const h = Math.max(1, Math.round(canvas.clientHeight * dpr));
+        if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+    };
+    new ResizeObserver(syncSize).observe(canvas);
+    syncSize();
+
+    playBtn.onclick = () => {
+        player.clock.playing ? player.pause() : player.play();
+        playBtn.textContent = player.clock.playing ? 'Pause' : 'Play';
+    };
+    const camBtns = [...el.querySelectorAll('[data-cam]')];
+    for (const btn of camBtns) {
+        btn.onclick = () => {
+            player.camera.setMode(btn.dataset.cam);
+            for (const b of camBtns) b.setAttribute('aria-pressed', String(b.dataset.cam === player.camera.mode));
+        };
+    }
+    el.querySelector('[data-act="reset"]').onclick = () => player.camera.reset();
+    el.querySelector('[data-act="open"]').onclick = () => { fileTarget = open; fileInput.click(); };
+
+    async function open(nextSrc) {
+        yawApplied = true;
+        player.clear();
+        await player.add(nextSrc);
+        player.play();
+        playBtn.textContent = 'Pause';
+    }
+
+    return {
+        tick(now, dt) {
+            player.camera.update(dt);
+            if (!canvas.width || !canvas.height) return;
+            player.frame({ now, width: canvas.width, height: canvas.height, color: surface.getCurrentTexture() });
+            if (!yawApplied && player.camera.framed) {
+                yawApplied = true;
+                if (initialYaw) {
+                    player.camera.addRotation((initialYaw / 2.5) * player.camera.viewHeight, 0);
+                    player.camera.update(1);
+                }
+            }
+            timeEl.textContent = player.isBuffering
+                ? 'Buffering…'
+                : `${player.clock.time.toFixed(1)}s / ${player.duration.toFixed(1)}s`;
+        },
+        dispose() {
+            player.dispose();
+        },
+    };
+}
+
+fileInput.onchange = (e) => {
+    const f = e.target.files[0];
+    e.target.value = '';
+    if (f && fileTarget) void fileTarget(fileSource(f));
+};
+
+const panes = await Promise.all([
+    createPane(document.getElementById('paneA'), DEFAULT_SRC, 0),
+    createPane(document.getElementById('paneB'), { ...DEFAULT_SRC }, Math.PI),
+]);
+
+let raf = 0;
+let prev = performance.now();
+(function loop(now) {
+    raf = requestAnimationFrame(loop);
+    const dt = Math.min(Math.max((now - prev) / 1000, 0), 0.1);
+    prev = now;
+    for (const p of panes) p.tick(now, dt);
+})(prev);
+
+addEventListener('pagehide', () => {
+    cancelAnimationFrame(raf);
+    for (const p of panes) p.dispose();
+});
+</script>
+</body>
+</html>

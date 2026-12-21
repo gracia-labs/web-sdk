@@ -9,7 +9,7 @@
         "shadow-catcher": "https://cdn.jsdelivr.net/npm/playcanvas@2.17.0/scripts/esm/shadow-catcher.mjs",
         "camera-controls": "https://cdn.jsdelivr.net/npm/playcanvas@2.17.0/scripts/esm/camera-controls.mjs",
         "@gracia/web-sdk/aio": "/dist/GraciaAIO.__SDK_HASH__.js",
-        "@gracia/web-sdk/wasm": "/dist/GraciaWebCore.__WASM_HASH__.js"
+        "@gracia/web-sdk/wasm": "/dist/GraciaWebPlayer.__WASM_HASH__.js"
     } }</script>
     <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
@@ -131,7 +131,7 @@
                 </div>
                 <div class="divider"></div>
                 <button type="button" class="btn" id="fileBtn">Open file&hellip;</button>
-                <input type="file" id="fileInput" accept=".mint" style="display:none">
+                <input type="file" id="fileInput" accept=".mint,.grv" style="display:none">
             </div>
             <div class="panel">
                 <span class="lbl">Environment</span>
@@ -156,9 +156,9 @@
     import * as pc from 'playcanvas';
     import { ShadowCatcher } from 'shadow-catcher';
     import { CameraControls } from 'camera-controls';
-    import { buildApiSources, GraciaPlayer, GraciaSplats, loadGraciaModule } from '@gracia/web-sdk/aio';
+    import { buildApiSources, ExternalAudio, GraciaSplats, loadGraciaPlayer } from '@gracia/web-sdk/aio';
 
-    const GraciaModule = await loadGraciaModule();
+    const Player = await loadGraciaPlayer();
 
     const $ = id => document.getElementById(id);
     const mk = (tag, cls, par) => { const e = document.createElement(tag); if (cls) e.className = cls; par?.appendChild(e); return e; };
@@ -454,15 +454,14 @@
     };
     const SPLAT_POS_DEFAULT = [0, -14, 18];
     let splats = null;
+    let audio = null;
 
     async function initGracia() {
         if (!navigator.gpu) throw new Error('WebGPU not available');
-        const player = await GraciaPlayer.create(
-            opts => GraciaModule({ ...opts, print: console.log, printErr: console.error }),
-            { gl: app.graphicsDevice.gl, backend: 'hybrid' },
-        );
-        splats = GraciaSplats.attach(player, app, camera);
-        splats.setAudioPanner({ refDistance: SPLAT_SCALE, maxDistance: SPLAT_SCALE * 100 });
+        const device = await Player.requestDevice();
+        const player = await Player.create({ device, gl: app.graphicsDevice.gl, path: 'hybrid' });
+        audio = new ExternalAudio({ panner: { refDistance: SPLAT_SCALE, maxDistance: SPLAT_SCALE * 100 } }).attach(player);
+        splats = new GraciaSplats(player, app, camera);
         const splatEntity = new pc.Entity('splats');
         app.root.addChild(splatEntity);
         splats.entity = splatEntity;
@@ -470,7 +469,11 @@
 
         const worldLayer = app.scene.layers.getLayerByName('World');
         app.scene.on('postrender:layer', (cam, layer, transparent) => {
-            if (layer === worldLayer && transparent && splats) splats.renderFrame();
+            if (layer === worldLayer && transparent && splats) {
+                audio?.setSourcePose(splats.entity.getWorldTransform().data);
+                audio?.setListenerPose(camera.getWorldTransform().data);
+                splats.renderFrame();
+            }
         });
     }
 
@@ -520,9 +523,11 @@
         for (const s of sources) Object.assign(mk('button', 'dd-item', $('srcMenu')), { textContent: s.label }).dataset.src = s.id;
     }
 
-    function openSource(src, noAutoPlay = false) {
+    async function openSource(src, noAutoPlay = false) {
         if (!splats) return;
-        const p = splats.player; p.close();
+        const p = splats.player;
+        p.clear();
+        audio?.unload();
         const e = splats.entity;
         const pos = SPLAT_POS[src.label] ?? SPLAT_POS_DEFAULT;
 
@@ -551,10 +556,10 @@
             e.setLocalScale(1, 1, 1);
         }
 
-        p.open(src);
+        await p.add(src);
         if (!noAutoPlay) {
             p.play();
-            if (src.audio) splats.setAudio(src.audio);
+            if (src.audio) void audio?.load(src.audio);
         }
     }
 
@@ -575,13 +580,13 @@
                 let handles;
                 try {
                     handles = await showOpenFilePicker({
-                        types: [{ description: 'Volumetric video', accept: { 'application/octet-stream': ['.mint'] } }],
+                        types: [{ description: 'Volumetric video', accept: { 'application/octet-stream': ['.mint', '.grv'] } }],
                     });
                 } catch { return; }
                 const handle = handles[0];
                 tog.textContent = handle.name;
                 for (const i of menu.querySelectorAll('.dd-item')) i.classList.remove('active');
-                openSource({ localFile: handle });
+                openSource({ localFile: handle, ...(handle.name.toLowerCase().endsWith('.grv') && { type: 'grv' }) });
             } else {
                 $('fileInput').click();
             }
@@ -591,7 +596,7 @@
             e.target.value = '';
             tog.textContent = f.name;
             for (const i of menu.querySelectorAll('.dd-item')) i.classList.remove('active');
-            openSource({ file: f });
+            openSource({ file: f, ...(f.name.toLowerCase().endsWith('.grv') && { type: 'grv' }) });
         };
     }
 
@@ -615,7 +620,7 @@
             btn.innerHTML = `<span style="color:#fff;font-size:${sz}px${ml}${anim}">${ICO[s]}</span>`;
         }
         icon('play');
-        btn.onclick = () => { if (!splats) return; const p = splats.player; p.isPlaying ? p.pause() : p.play(); };
+        btn.onclick = () => { if (!splats) return; const p = splats.player; p.clock.playing ? p.pause() : p.play(); };
 
         track.onpointerdown = e => { e.preventDefault(); drag = true; track.setPointerCapture(e.pointerId); pos(pct(e)); splats?.player.seek(pct(e) * dur()); };
         track.onpointermove = e => { if (!drag) return; pos(pct(e)); splats?.player.seek(pct(e) * dur()); };
@@ -625,8 +630,8 @@
         return () => {
             if (!splats) return;
             const p = splats.player;
-            icon(p.isBuffering ? 'spin' : p.isPlaying ? 'pause' : 'play');
-            const c = p.currentTime, d = dur();
+            icon(p.isBuffering ? 'spin' : p.clock.playing ? 'pause' : 'play');
+            const c = p.clock.time, d = dur();
             if (!drag && d > 0) pos(clamp(c / d));
             time.textContent = `${fmt(c)} / ${fmt(d)}`;
         };
@@ -661,8 +666,9 @@
                 // Start playback and attach audio on the first interaction.
                 document.addEventListener('pointerdown', () => {
                     const p = splats.player;
-                    if (!p.isPlaying) p.play();
-                    if (defaultSrc.audio) splats.setAudio(defaultSrc.audio);
+                    audio?.enable();
+                    if (!p.clock.playing) p.play();
+                    if (defaultSrc.audio) void audio?.load(defaultSrc.audio);
                 }, { once: true });
             }
         } catch (e) { console.error(e); }
