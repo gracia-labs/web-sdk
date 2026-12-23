@@ -138,7 +138,6 @@
         }
         .backend-switch button:focus-visible,
         .cap-btn:focus-visible,
-        .cap-hide-btn:focus-visible,
         .cap-res-val:focus-visible {
             outline: 2px solid rgba(233, 242, 255, 0.9);
             outline-offset: 2px;
@@ -264,26 +263,6 @@
             color: #fff;
             cursor: pointer;
         }
-        .cap-hide-btn {
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            height: 24px;
-            padding: 0 9px;
-            border: 0.5px solid rgba(255, 255, 255, 0.1);
-            border-radius: var(--demo-radius-inner);
-            background: rgba(233, 242, 255, 0.07);
-            box-shadow: inset 1px 1px 1px rgba(255, 255, 255, 0.06);
-            color: var(--demo-text);
-            font: 400 11.5px/1 inherit;
-            cursor: pointer;
-            transition: background 0.14s, color 0.14s, border-color 0.14s;
-        }
-        .cap-hide-btn:hover {
-            background: rgba(233, 242, 255, 0.14);
-            border-color: rgba(255, 255, 255, 0.18);
-            color: #fff;
-        }
         @supports (corner-shape: superellipse(2)) {
             body {
                 --demo-radius: 14px;
@@ -293,8 +272,7 @@
             .backend-bar,
             .backend-switch button,
             .cap-btn,
-            .cap-menu,
-            .cap-hide-btn {
+            .cap-menu {
                 corner-shape: superellipse(2);
             }
         }
@@ -522,19 +500,7 @@
                 applyProps();
             });
             resWrap.append('xr res', resInput, resVal);
-            const hideSep = document.createElement('span');
-            hideSep.className = 'cap-sep';
-            hideSep.setAttribute('aria-hidden', 'true');
-            const hideBtn = document.createElement('button');
-            hideBtn.type = 'button';
-            hideBtn.className = 'cap-hide-btn';
-            hideBtn.textContent = 'Hide';
-            hideBtn.title = 'Hide bar (Alt+Shift+D to show again)';
-            hideBtn.addEventListener('click', () => {
-                debugBarVisible = false;
-                syncBackendUI(activeMode);
-            });
-            capRow.append(sep, resWrap, hideSep, hideBtn);
+            capRow.append(sep, resWrap);
             capMenu.append(capRow);
         }
         const setCapMenuOpen = (open) => {
