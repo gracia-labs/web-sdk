@@ -11,7 +11,23 @@
     <style>
         *, *::before, *::after { box-sizing: border-box; }
         html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; }
-        body { background: #0d1115; color: #e9f2ff; font-family: system-ui, sans-serif; }
+        body {
+            background: #0d1115;
+            color: #e9f2ff;
+            font-family: "Golos Text", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+            --demo-surface: #26282b;
+            --demo-surface-strong: rgba(38, 40, 43, 0.8);
+            --demo-surface-hover: rgba(48, 52, 57, 0.96);
+            --demo-border: rgba(255, 255, 255, 0.06);
+            --demo-text: rgba(233, 242, 255, 0.82);
+            --demo-muted: rgba(233, 242, 255, 0.46);
+            --demo-accent: #e9f2ff;
+            --demo-radius: 8px;
+            --demo-radius-inner: 6px;
+            --demo-control-size: 48px;
+            --demo-shadow: 0 4px 32px rgba(0, 0, 0, 0.25), 0 4px 8px rgba(0, 0, 0, 0.12);
+            --demo-inner-shadow: inset 1px 1px 1px rgba(255, 255, 255, 0.07);
+        }
         #player { position: fixed; top: 0; left: 0; right: 0; bottom: 0; }
         .page-status {
             position: fixed;
@@ -21,21 +37,22 @@
             max-width: min(420px, calc(100vw - 32px));
             transform: translateX(-50%);
             padding: 10px 14px;
-            border: 1px solid rgba(255,255,255,.12);
-            border-radius: 12px;
-            background: rgba(38,40,43,.82);
-            color: rgba(233,242,255,.86);
-            font: 400 13px/1.4 system-ui, sans-serif;
-            box-shadow: 0 4px 32px rgba(0,0,0,.25);
+            border: 0.5px solid rgba(255, 255, 255, 0.1);
+            border-radius: var(--demo-radius);
+            background: var(--demo-surface-strong);
+            color: var(--demo-text);
+            font: 400 13px/1.4 inherit;
+            box-shadow: var(--demo-inner-shadow), var(--demo-shadow);
             backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
         }
         .page-status.error {
-            border-color: rgba(248,113,113,.28);
-            background: rgba(127,29,29,.82);
-            color: rgba(255,255,255,.92);
+            border-color: rgba(248, 113, 113, 0.28);
+            background: rgba(127, 29, 29, 0.82);
+            color: rgba(255, 255, 255, 0.92);
         }
         .page-status[hidden] { display: none; }
-        #backendSwitch:not([hidden]) ~ .page-status { top: 74px; }
+        #backendSwitch:not([hidden]) ~ .page-status { top: 76px; }
         .backend-switch-wrap {
             position: fixed;
             top: 16px;
@@ -45,136 +62,305 @@
             display: flex;
             flex-direction: column;
             align-items: center;
-            gap: 4px;
+            gap: 8px;
+            max-width: calc(100vw - 32px);
             pointer-events: none;
+            transition: opacity 0.18s ease;
         }
         .backend-switch-wrap[hidden] { display: none; }
-        .backend-switch {
-            display: inline-flex;
-            padding: 3px;
-            gap: 2px;
-            border: 1px solid rgba(255,255,255,.12);
-            border-radius: 999px;
-            background: rgba(24,26,30,.72);
-            backdrop-filter: blur(12px);
-            box-shadow: 0 4px 20px rgba(0,0,0,.28);
-            pointer-events: auto;
-        }
-        .backend-note {
-            font: 400 11px/1.2 system-ui, sans-serif;
-            color: rgba(233,242,255,.55);
-            text-shadow: 0 1px 4px rgba(0,0,0,.75);
-            white-space: nowrap;
-        }
-        .backend-switch-wrap[data-active="hw"] .backend-note {
-            color: rgba(233,242,255,.82);
-        }
-        .backend-switch button {
-            border: 0;
-            border-radius: 999px;
-            padding: 5px 12px;
-            background: transparent;
-            color: rgba(233,242,255,.65);
-            font: 600 12px/1.2 system-ui, sans-serif;
-            cursor: pointer;
-            transition: background .15s, color .15s;
-        }
-        .backend-switch button:hover { color: #fff; }
-        .backend-switch button[aria-pressed="true"] {
-            background: rgba(255,255,255,.16);
-            color: #fff;
+        body:has(.gr-player__prompt-panel, .gr-player__xr-active, .gr-player__error-screen) .backend-switch-wrap {
+            opacity: 0;
+            pointer-events: none;
         }
         .backend-bar {
+            display: inline-flex;
+            align-items: center;
+            height: var(--demo-control-size);
+            padding: 4px;
+            gap: 4px;
+            border: 0.5px solid var(--demo-border);
+            border-radius: var(--demo-radius);
+            background: var(--demo-surface);
+            box-shadow: var(--demo-inner-shadow), var(--demo-shadow);
+            pointer-events: auto;
+        }
+        .backend-switch {
+            display: inline-flex;
+            align-items: center;
+            height: 100%;
+            gap: 4px;
+        }
+        .backend-switch button {
+            display: inline-flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100%;
+            padding: 0 14px;
+            gap: 1px;
+            border: 0.5px solid transparent;
+            border-radius: var(--demo-radius-inner);
+            background: transparent;
+            color: var(--demo-muted);
+            font: 400 13.5px/1.05 inherit;
+            white-space: nowrap;
+            cursor: pointer;
+            transition: background 0.15s, color 0.15s, border-color 0.15s, box-shadow 0.15s;
+        }
+        .backend-sub {
+            font-size: 10px;
+            line-height: 1.05;
+            color: rgba(233, 242, 255, 0.36);
+            transition: color 0.15s;
+        }
+        .backend-switch button:hover {
+            background: rgba(233, 242, 255, 0.08);
+            color: var(--demo-text);
+        }
+        .backend-switch button:hover .backend-sub {
+            color: rgba(233, 242, 255, 0.58);
+        }
+        .backend-switch button[aria-pressed="true"] {
+            border-color: rgba(255, 255, 255, 0.14);
+            background: rgba(255, 255, 255, 0.09);
+            box-shadow: inset 1px 1px 1px rgba(255, 255, 255, 0.06);
+            color: #fff;
+        }
+        .backend-switch button[aria-pressed="true"] .backend-sub {
+            color: rgba(233, 242, 255, 0.66);
+        }
+        .backend-bar-sep {
+            width: 1px;
+            height: 22px;
+            margin: 0 2px;
+            background: rgba(255, 255, 255, 0.1);
+            flex: none;
+        }
+        .backend-switch button:focus-visible,
+        .cap-btn:focus-visible,
+        .cap-hide-btn:focus-visible,
+        .cap-res-val:focus-visible {
+            outline: 2px solid rgba(233, 242, 255, 0.9);
+            outline-offset: 2px;
+        }
+        .cap-btn {
             position: relative;
             display: inline-flex;
             align-items: center;
-        }
-        .cap-btn {
-            position: absolute;
-            left: calc(100% + 6px);
-            display: inline-flex;
-            align-items: center;
             justify-content: center;
-            width: 30px;
-            height: 30px;
+            width: calc(var(--demo-control-size) - 8px);
+            height: 100%;
             padding: 0;
-            border: 1px solid rgba(255,255,255,.12);
-            border-radius: 999px;
-            background: rgba(24,26,30,.72);
-            backdrop-filter: blur(12px);
-            box-shadow: 0 4px 20px rgba(0,0,0,.28);
-            color: rgba(233,242,255,.65);
+            border: 0.5px solid transparent;
+            border-radius: var(--demo-radius-inner);
+            background: transparent;
+            color: var(--demo-text);
             cursor: pointer;
-            pointer-events: auto;
-            transition: background .15s, color .15s, border-color .15s;
+            flex: none;
+            transition: background 0.15s, color 0.15s, border-color 0.15s;
+        }
+        .cap-btn svg {
+            display: block;
+            width: 21px;
+            height: 21px;
+            fill: currentColor;
+            pointer-events: none;
         }
         .cap-btn:hover,
         .cap-btn[aria-expanded="true"] {
-            background: rgba(38,40,45,.86);
+            background: rgba(255, 255, 255, 0.09);
+            border-color: rgba(255, 255, 255, 0.14);
             color: #fff;
         }
         .cap-btn[data-modified="true"] {
-            color: #60a5fa;
-            border-color: rgba(96,165,250,.45);
+            color: #fff;
+        }
+        .cap-btn[data-modified="true"]::after {
+            content: "";
+            position: absolute;
+            top: 6px;
+            right: 6px;
+            width: 5px;
+            height: 5px;
+            border-radius: 50%;
+            background: var(--demo-accent);
         }
         .cap-menu {
+            display: flex;
+            flex-direction: column;
+            align-items: stretch;
+            gap: 8px;
+            max-width: calc(100vw - 32px);
+            padding: 10px 12px;
+            border: 0.5px solid rgba(255, 255, 255, 0.09);
+            border-radius: var(--demo-radius);
+            background: var(--demo-surface-strong);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            box-shadow: var(--demo-inner-shadow), var(--demo-shadow);
+            font: 400 12.5px/1.2 inherit;
+            color: var(--demo-text);
+            pointer-events: auto;
+        }
+        .cap-menu[hidden] { display: none; }
+        .cap-row {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 8px 12px;
+        }
+        .cap-checks {
             display: inline-flex;
             align-items: center;
             gap: 12px;
-            margin-top: 2px;
-            padding: 5px 12px;
-            border: 1px solid rgba(255,255,255,.12);
-            border-radius: 999px;
-            background: rgba(24,26,30,.86);
-            backdrop-filter: blur(12px);
-            box-shadow: 0 8px 24px rgba(0,0,0,.4);
-            font: 500 12px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace;
-            color: rgba(233,242,255,.88);
-            pointer-events: auto;
-            white-space: nowrap;
         }
-        .cap-menu[hidden] { display: none; }
         .cap-menu label {
             display: inline-flex;
             align-items: center;
             gap: 6px;
             cursor: pointer;
             user-select: none;
+            white-space: nowrap;
         }
         .cap-menu label.disabled {
             opacity: 0.42;
             cursor: not-allowed;
         }
-        .cap-menu input { margin: 0; accent-color: #60a5fa; cursor: inherit; }
+        .cap-menu input[type="checkbox"] {
+            margin: 0;
+            accent-color: var(--demo-accent);
+            cursor: inherit;
+        }
         .cap-sep {
             width: 1px;
             height: 14px;
-            background: rgba(255,255,255,.16);
+            background: rgba(255, 255, 255, 0.12);
         }
         .cap-res {
             display: inline-flex;
             align-items: center;
-            gap: 6px;
+            gap: 8px;
             user-select: none;
+            white-space: nowrap;
         }
         .cap-res input[type="range"] {
-            width: 88px;
+            width: 84px;
             height: 16px;
+            accent-color: var(--demo-accent);
             cursor: pointer;
         }
         .cap-res-val {
-            min-width: 34px;
+            min-width: 32px;
             padding: 0;
             border: 0;
             background: transparent;
-            color: inherit;
-            font: inherit;
+            color: var(--demo-muted);
+            font: 500 12.5px/1 inherit;
+            font-variant-numeric: tabular-nums;
             text-align: right;
             cursor: default;
         }
         .cap-res-val[data-modified="true"] {
-            color: #60a5fa;
+            color: #fff;
             cursor: pointer;
+        }
+        .cap-hide-btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            height: 24px;
+            padding: 0 9px;
+            border: 0.5px solid rgba(255, 255, 255, 0.1);
+            border-radius: var(--demo-radius-inner);
+            background: rgba(233, 242, 255, 0.07);
+            box-shadow: inset 1px 1px 1px rgba(255, 255, 255, 0.06);
+            color: var(--demo-text);
+            font: 400 11.5px/1 inherit;
+            cursor: pointer;
+            transition: background 0.14s, color 0.14s, border-color 0.14s;
+        }
+        .cap-hide-btn:hover {
+            background: rgba(233, 242, 255, 0.14);
+            border-color: rgba(255, 255, 255, 0.18);
+            color: #fff;
+        }
+        @supports (corner-shape: superellipse(2)) {
+            body {
+                --demo-radius: 14px;
+                --demo-radius-inner: 11px;
+            }
+            .page-status,
+            .backend-bar,
+            .backend-switch button,
+            .cap-btn,
+            .cap-menu,
+            .cap-hide-btn {
+                corner-shape: superellipse(2);
+            }
+        }
+        @media (max-height: 479px) and (min-aspect-ratio: 1/1) {
+            body { --demo-control-size: 44px; }
+            .backend-switch-wrap { top: 12px; gap: 6px; }
+            .backend-switch button { padding: 0 12px; font-size: 13px; }
+            #backendSwitch:not([hidden]) ~ .page-status { top: 68px; }
+        }
+        @media (max-width: 860px) and (min-aspect-ratio: 1/1) {
+            body:has(.gr-player__xr-actions--desktop) .backend-switch-wrap {
+                top: 72px;
+            }
+            body:has(.gr-player__xr-actions--desktop) #backendSwitch:not([hidden]) ~ .page-status {
+                top: 132px;
+            }
+        }
+        @media (max-width: 640px) and (max-aspect-ratio: 1/1) {
+            body { --demo-control-size: 48px; }
+            /* Full-width bar: Row 1 without AR, or Row 2 right below full-width AR. */
+            .backend-switch-wrap {
+                top: calc(env(safe-area-inset-top, 0px) + 20px);
+                left: max(20px, env(safe-area-inset-left, 0px));
+                right: max(20px, env(safe-area-inset-right, 0px));
+                transform: none;
+                max-width: none;
+                align-items: stretch;
+                gap: 8px;
+            }
+            body:has(.gr-player__xr-actions--mobile, .gr-player__button--local) .backend-switch-wrap {
+                top: calc(env(safe-area-inset-top, 0px) + 76px);
+            }
+            .backend-bar {
+                display: flex;
+                width: 100%;
+            }
+            .backend-switch {
+                flex: 1 1 auto;
+                min-width: 0;
+            }
+            .backend-switch button {
+                flex: 1 1 0;
+                min-width: 0;
+                padding: 0 8px;
+                font-size: 13px;
+            }
+            .cap-menu {
+                width: 100%;
+                max-width: none;
+                padding: 10px 12px;
+            }
+            .cap-row {
+                justify-content: space-between;
+                gap: 10px 12px;
+            }
+            .cap-sep { display: none; }
+            .cap-res {
+                order: 3;
+                width: 100%;
+                justify-content: space-between;
+            }
+            .cap-res input[type="range"] { flex: 1; width: auto; }
+            .page-status { top: calc(env(safe-area-inset-top, 0px) + 76px); }
+            body:has(.gr-player__xr-actions--mobile, .gr-player__button--local) .page-status {
+                top: calc(env(safe-area-inset-top, 0px) + 132px);
+            }
         }
     </style>
     <script>
@@ -214,20 +400,25 @@
 </head>
 <body>
     <div id="player"></div>
-    <div id="backendSwitch" class="backend-switch-wrap" data-active="pw" hidden>
+    <div id="backendSwitch" class="backend-switch-wrap" data-active="pw">
         <div class="backend-bar">
             <div class="backend-switch" role="group" aria-label="Renderer backend">
-                <button type="button" data-backend="pw" aria-pressed="true">WebGPU</button>
-                <button type="button" data-backend="hw" aria-pressed="false" title="WebGL supports up to 512k splats">WebGL</button>
+                <button type="button" data-backend="pw" aria-pressed="true">
+                    <span>WebGPU</span>
+                    <span class="backend-sub">Full quality</span>
+                </button>
+                <button type="button" data-backend="hw" aria-pressed="false" title="WebGL supports up to 512k splats">
+                    <span>WebGL</span>
+                    <span class="backend-sub">Up to 512k splats</span>
+                </button>
             </div>
-            <button id="capBtn" class="cap-btn" type="button" aria-label="Settings" aria-expanded="false" aria-controls="capMenu" title="Settings">
-                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <circle cx="12" cy="12" r="3"></circle>
-                    <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 .92-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51.92H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+            <span class="backend-bar-sep" aria-hidden="true"></span>
+            <button id="capBtn" class="cap-btn" type="button" aria-label="Renderer settings" aria-expanded="false" aria-controls="capMenu" title="Renderer settings">
+                <svg viewBox="0 -960 960 960" aria-hidden="true">
+                    <path d="M433-80q-27 0-46.5-18T363-142l-9-66q-13-5-24.5-12T307-235l-62 26q-25 11-50 2t-39-32l-47-82q-14-23-8-49t27-43l53-40q-1-7-1-13.5v-27q0-6.5 1-13.5l-53-40q-21-17-27-43t8-49l47-82q14-23 39-32t50 2l62 26q11-8 23-15t24-12l9-66q4-26 23.5-44t46.5-18h94q27 0 46.5 18t23.5 44l9 66q13 5 24.5 12t22.5 15l62-26q25-11 50-2t39 32l47 82q14 23 8 49t-27 43l-53 40q1 7 1 13.5v27q0 6.5-2 13.5l53 40q21 17 27 43t-8 49l-48 82q-14 23-39 32t-50-2l-60-26q-11 8-23 15t-24 12l-9 66q-4 26-23.5 44T527-80h-94Zm7-80h79l14-106q31-8 57.5-23.5T639-327l99 41 39-68-86-65q5-14 7-29.5t2-31.5q0-16-2-31.5t-7-29.5l86-65-39-68-99 42q-22-23-48.5-38.5T533-694l-13-106h-79l-14 106q-31 8-57.5 23.5T321-633l-99-41-39 68 86 64q-5 15-7 30t-2 32q0 16 2 31t7 30l-86 65 39 68 99-42q22 23 48.5 38.5T427-266l13 106Zm42-180q58 0 99-41t41-99q0-58-41-99t-99-41q-59 0-99.5 41T342-480q0 58 40.5 99t99.5 41Zm-2-140Z" />
                 </svg>
             </button>
         </div>
-        <span class="backend-note">WebGL supports up to 512k splats</span>
         <div id="capMenu" class="cap-menu" hidden></div>
     </div>
     <div id="status" class="page-status" hidden></div>
@@ -250,11 +441,7 @@
         const capState = window.__graciaCaps;
         const initialBackend = params.get('backend') === 'webgl' || params.get('mode') === 'hw' ? 'hw' : 'pw';
         const initialScene = params.has('scene') ? Number(params.get('scene')) : -1;
-        let debugBarVisible =
-            params.get('debug') === '1' ||
-            params.has('backend') ||
-            params.has('mode') ||
-            Boolean(capState && (capState.strip.size > 0 || capState.scale != null));
+        let debugBarVisible = params.get('debug') !== '0';
         let currentSceneIndex = 0;
         let activeMode = 'pw';
         let firstReady = false;
@@ -269,7 +456,7 @@
         };
         const reloadWithCaps = () => {
             const next = new URL(location.href);
-            next.searchParams.set('debug', '1');
+            if (next.searchParams.get('debug') === '0') next.searchParams.delete('debug');
             for (const { key } of capState.defs) {
                 if (capControls.get(key).input.checked) next.searchParams.delete(key);
                 else next.searchParams.set(key, '0');
@@ -290,6 +477,10 @@
         let resInput = null;
         let resVal = null;
         if (capState) {
+            const capRow = document.createElement('div');
+            capRow.className = 'cap-row';
+            const checksWrap = document.createElement('span');
+            checksWrap.className = 'cap-checks';
             for (const { key } of capState.defs) {
                 const label = document.createElement('label');
                 const input = document.createElement('input');
@@ -297,9 +488,10 @@
                 input.id = key;
                 input.addEventListener('change', reloadWithCaps);
                 label.append(input, key);
-                capMenu.append(label);
+                checksWrap.append(label);
                 capControls.set(key, { label, input });
             }
+            capRow.append(checksWrap);
             const sep = document.createElement('span');
             sep.className = 'cap-sep';
             sep.setAttribute('aria-hidden', 'true');
@@ -330,7 +522,20 @@
                 applyProps();
             });
             resWrap.append('xr res', resInput, resVal);
-            capMenu.append(sep, resWrap);
+            const hideSep = document.createElement('span');
+            hideSep.className = 'cap-sep';
+            hideSep.setAttribute('aria-hidden', 'true');
+            const hideBtn = document.createElement('button');
+            hideBtn.type = 'button';
+            hideBtn.className = 'cap-hide-btn';
+            hideBtn.textContent = 'Hide';
+            hideBtn.title = 'Hide bar (Alt+Shift+D to show again)';
+            hideBtn.addEventListener('click', () => {
+                debugBarVisible = false;
+                syncBackendUI(activeMode);
+            });
+            capRow.append(sep, resWrap, hideSep, hideBtn);
+            capMenu.append(capRow);
         }
         const setCapMenuOpen = (open) => {
             capMenu.hidden = !open;
