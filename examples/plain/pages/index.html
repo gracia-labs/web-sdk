@@ -15,7 +15,7 @@
         #player { position: fixed; top: 0; left: 0; right: 0; bottom: 0; }
         .page-status {
             position: fixed;
-            top: 74px;
+            top: 16px;
             left: 50%;
             z-index: 50;
             max-width: min(420px, calc(100vw - 32px));
@@ -35,6 +35,7 @@
             color: rgba(255,255,255,.92);
         }
         .page-status[hidden] { display: none; }
+        #backendSwitch:not([hidden]) ~ .page-status { top: 74px; }
         .backend-switch-wrap {
             position: fixed;
             top: 16px;
@@ -213,7 +214,7 @@
 </head>
 <body>
     <div id="player"></div>
-    <div id="backendSwitch" class="backend-switch-wrap" data-active="pw">
+    <div id="backendSwitch" class="backend-switch-wrap" data-active="pw" hidden>
         <div class="backend-bar">
             <div class="backend-switch" role="group" aria-label="Renderer backend">
                 <button type="button" data-backend="pw" aria-pressed="true">WebGPU</button>
@@ -246,13 +247,18 @@
         const capBtn = document.getElementById('capBtn');
         const capMenu = document.getElementById('capMenu');
         const params = new URLSearchParams(location.search);
+        const capState = window.__graciaCaps;
         const initialBackend = params.get('backend') === 'webgl' || params.get('mode') === 'hw' ? 'hw' : 'pw';
         const initialScene = params.has('scene') ? Number(params.get('scene')) : -1;
+        let debugBarVisible =
+            params.get('debug') === '1' ||
+            params.has('backend') ||
+            params.has('mode') ||
+            Boolean(capState && (capState.strip.size > 0 || capState.scale != null));
         let currentSceneIndex = 0;
         let activeMode = 'pw';
         let firstReady = false;
 
-        const capState = window.__graciaCaps;
         const capControls = new Map();
         const DEFAULT_XR_SCALE = 0.85;
         const syncScaleUrl = () => {
@@ -263,6 +269,7 @@
         };
         const reloadWithCaps = () => {
             const next = new URL(location.href);
+            next.searchParams.set('debug', '1');
             for (const { key } of capState.defs) {
                 if (capControls.get(key).input.checked) next.searchParams.delete(key);
                 else next.searchParams.set(key, '0');
@@ -434,16 +441,17 @@
 
         const syncBackendUI = (mode) => {
             const isXR = mode === 'vr' || mode === 'ar';
-            backendSwitch.hidden = isXR;
-            if (isXR) {
+            backendSwitch.hidden = isXR || !debugBarVisible;
+            if (backendSwitch.hidden) {
                 setCapMenuOpen(false);
-                return;
             }
+            if (isXR) return;
             backendSwitch.dataset.active = mode;
             for (const btn of backendSwitch.querySelectorAll('button[data-backend]')) {
                 btn.setAttribute('aria-pressed', String(btn.dataset.backend === mode));
             }
         };
+        syncBackendUI(activeMode);
 
         const syncMode = (mode) => {
             if (!mode || mode === activeMode) return;
@@ -513,8 +521,14 @@
                 setCapMenuOpen(false);
                 return;
             }
-            if (event.code !== 'KeyM' || event.ctrlKey || event.metaKey || event.altKey) return;
             if (isTextInputTarget(event.target)) return;
+            if (event.code === 'KeyD' && event.altKey && event.shiftKey && !event.ctrlKey && !event.metaKey) {
+                event.preventDefault();
+                debugBarVisible = !debugBarVisible;
+                syncBackendUI(activeMode);
+                return;
+            }
+            if (event.code !== 'KeyM' || event.ctrlKey || event.metaKey || event.altKey) return;
             event.preventDefault();
             toggleCameraControls();
         }, { capture: true });
