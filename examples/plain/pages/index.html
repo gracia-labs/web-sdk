@@ -138,7 +138,9 @@
         }
         .backend-switch button:focus-visible,
         .cap-btn:focus-visible,
-        .cap-res-val:focus-visible {
+        .cap-track:focus-visible,
+        .cap-res-val:focus-visible,
+        .cap-toggle:focus-visible {
             outline: 2px solid rgba(233, 242, 255, 0.9);
             outline-offset: 2px;
         }
@@ -185,71 +187,146 @@
             background: var(--demo-accent);
         }
         .cap-menu {
-            display: flex;
-            flex-direction: column;
-            align-items: stretch;
-            gap: 8px;
+            display: inline-flex;
+            align-items: center;
+            gap: 10px;
             max-width: calc(100vw - 32px);
-            padding: 10px 12px;
+            padding: 6px 10px;
             border: 0.5px solid rgba(255, 255, 255, 0.09);
             border-radius: var(--demo-radius);
             background: var(--demo-surface-strong);
             backdrop-filter: blur(12px);
             -webkit-backdrop-filter: blur(12px);
             box-shadow: var(--demo-inner-shadow), var(--demo-shadow);
-            font: 400 12.5px/1.2 inherit;
+            font: 400 12px/1 inherit;
             color: var(--demo-text);
             pointer-events: auto;
+            white-space: nowrap;
         }
         .cap-menu[hidden] { display: none; }
-        .cap-row {
-            display: flex;
-            flex-wrap: wrap;
-            align-items: center;
-            gap: 8px 12px;
-        }
-        .cap-checks {
-            display: inline-flex;
-            align-items: center;
-            gap: 12px;
-        }
-        .cap-menu label {
+        .cap-toggles {
             display: inline-flex;
             align-items: center;
             gap: 6px;
+        }
+        .cap-toggle {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+            height: 26px;
+            padding: 0 10px;
+            border: 0.5px solid rgba(255, 255, 255, 0.08);
+            border-radius: var(--demo-radius-inner);
+            background:
+                linear-gradient(rgba(233, 242, 255, 0.04), rgba(233, 242, 255, 0.04)),
+                rgba(0, 0, 0, 0.28);
+            background-clip: padding-box;
+            box-shadow: inset 1px 1px 1px rgba(255, 255, 255, 0.05);
+            color: var(--demo-muted);
+            font: 400 12px/1 inherit;
             cursor: pointer;
             user-select: none;
-            white-space: nowrap;
+            transition: background 0.14s, color 0.14s, border-color 0.14s, opacity 0.14s;
         }
-        .cap-menu label.disabled {
-            opacity: 0.42;
+        .cap-toggle:hover:not(:disabled) {
+            background: rgba(233, 242, 255, 0.12);
+            border-color: rgba(255, 255, 255, 0.16);
+            color: #fff;
+        }
+        .cap-toggle[aria-checked="true"] {
+            border-color: rgba(255, 255, 255, 0.16);
+            background: rgba(233, 242, 255, 0.11);
+            box-shadow: inset 1px 1px 1px rgba(255, 255, 255, 0.07);
+            color: #f4f8ff;
+        }
+        .cap-toggle:disabled {
+            opacity: 0.34;
             cursor: not-allowed;
         }
-        .cap-menu input[type="checkbox"] {
-            margin: 0;
-            accent-color: var(--demo-accent);
-            cursor: inherit;
+        .cap-dot {
+            width: 5px;
+            height: 5px;
+            border-radius: 50%;
+            border: 1px solid rgba(233, 242, 255, 0.38);
+            background: transparent;
+            flex: none;
+            transition: background 0.14s, border-color 0.14s, box-shadow 0.14s;
+        }
+        .cap-toggle[aria-checked="true"] .cap-dot {
+            border-color: var(--demo-accent);
+            background: var(--demo-accent);
+            box-shadow: 0 0 6px rgba(233, 242, 255, 0.55);
         }
         .cap-sep {
             width: 1px;
-            height: 14px;
-            background: rgba(255, 255, 255, 0.12);
+            height: 18px;
+            background: rgba(255, 255, 255, 0.1);
+            flex: none;
         }
         .cap-res {
             display: inline-flex;
             align-items: center;
             gap: 8px;
             user-select: none;
-            white-space: nowrap;
         }
-        .cap-res input[type="range"] {
-            width: 84px;
-            height: 16px;
-            accent-color: var(--demo-accent);
+        .cap-res-label {
+            color: rgba(233, 242, 255, 0.54);
+            font-size: 12px;
+        }
+        .cap-track {
+            position: relative;
+            width: 96px;
+            height: 22px;
+            overflow: hidden;
+            border: 0.5px solid rgba(255, 255, 255, 0.08);
+            border-radius: var(--demo-track-radius, 6px);
+            background:
+                linear-gradient(rgba(233, 242, 255, 0.08), rgba(233, 242, 255, 0.08)),
+                rgba(0, 0, 0, 0.34);
+            background-clip: padding-box;
+            box-shadow: inset 1px 1px 1px rgba(255, 255, 255, 0.06);
             cursor: pointer;
+            touch-action: none;
+            isolation: isolate;
+        }
+        .cap-fill {
+            position: absolute;
+            inset: 0 auto 0 0;
+            z-index: 1;
+            background: rgba(233, 242, 255, 0.28);
+            pointer-events: none;
+        }
+        .cap-hover {
+            position: absolute;
+            top: 0;
+            bottom: 0;
+            left: 0;
+            z-index: 2;
+            opacity: 0;
+            background: rgba(233, 242, 255, 0.13);
+            border-right: 1px solid rgba(233, 242, 255, 0.3);
+            pointer-events: none;
+            transition: opacity 0.12s ease;
+        }
+        .cap-track:hover .cap-hover,
+        .cap-track:focus-visible .cap-hover {
+            opacity: 1;
+        }
+        .cap-thumb {
+            position: absolute;
+            top: 0;
+            bottom: 0;
+            z-index: 3;
+            width: 4px;
+            border-radius: 4px;
+            background: var(--demo-accent);
+            transform: translateX(-50%);
+            box-shadow: 0 1px 5px rgba(0, 0, 0, 0.48);
+            pointer-events: none;
         }
         .cap-res-val {
-            min-width: 32px;
+            min-width: 30px;
             padding: 0;
             border: 0;
             background: transparent;
@@ -258,21 +335,26 @@
             font-variant-numeric: tabular-nums;
             text-align: right;
             cursor: default;
+            transition: color 0.14s;
         }
         .cap-res-val[data-modified="true"] {
-            color: #fff;
+            color: #f4f8ff;
             cursor: pointer;
         }
         @supports (corner-shape: superellipse(2)) {
             body {
                 --demo-radius: 14px;
                 --demo-radius-inner: 11px;
+                --demo-track-radius: 10px;
             }
             .page-status,
             .backend-bar,
             .backend-switch button,
             .cap-btn,
-            .cap-menu {
+            .cap-menu,
+            .cap-track,
+            .cap-thumb,
+            .cap-toggle {
                 corner-shape: superellipse(2);
             }
         }
@@ -320,21 +402,22 @@
                 font-size: 13px;
             }
             .cap-menu {
+                display: flex;
+                flex-direction: column;
+                align-items: stretch;
+                gap: 8px;
                 width: 100%;
                 max-width: none;
-                padding: 10px 12px;
+                padding: 8px 10px;
             }
-            .cap-row {
-                justify-content: space-between;
-                gap: 10px 12px;
+            .cap-toggles {
+                display: grid;
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+                width: 100%;
             }
             .cap-sep { display: none; }
-            .cap-res {
-                order: 3;
-                width: 100%;
-                justify-content: space-between;
-            }
-            .cap-res input[type="range"] { flex: 1; width: auto; }
+            .cap-res { width: 100%; }
+            .cap-track { flex: 1; width: auto; }
             .page-status { top: calc(env(safe-area-inset-top, 0px) + 76px); }
             body:has(.gr-player__xr-actions--mobile, .gr-player__button--local) .page-status {
                 top: calc(env(safe-area-inset-top, 0px) + 132px);
@@ -425,18 +508,35 @@
         let firstReady = false;
 
         const capControls = new Map();
+        const XR_SCALE_MIN = 0.5;
+        const XR_SCALE_MAX = 1;
+        const XR_SCALE_STEP = 0.05;
         const DEFAULT_XR_SCALE = 0.85;
+        const scaleRatio = (v) => (v - XR_SCALE_MIN) / (XR_SCALE_MAX - XR_SCALE_MIN);
+        const snapScale = (v) => {
+            const clamped = Math.min(XR_SCALE_MAX, Math.max(XR_SCALE_MIN, v));
+            return Math.round(clamped / XR_SCALE_STEP) * XR_SCALE_STEP;
+        };
         const syncScaleUrl = () => {
             const next = new URL(location.href);
             if (capState.scale == null) next.searchParams.delete('scale');
             else next.searchParams.set('scale', capState.scale.toFixed(2));
             history.replaceState(null, '', next);
         };
+        const commitScale = (nextScale) => {
+            const rounded = Math.round(snapScale(nextScale) * 100) / 100;
+            const value = Math.abs(rounded - DEFAULT_XR_SCALE) < 0.001 ? null : rounded;
+            if (capState.scale === value) return;
+            capState.scale = value;
+            syncScaleUrl();
+            syncCapUI();
+            applyProps();
+        };
         const reloadWithCaps = () => {
             const next = new URL(location.href);
             if (next.searchParams.get('debug') === '0') next.searchParams.delete('debug');
             for (const { key } of capState.defs) {
-                if (capControls.get(key).input.checked) next.searchParams.delete(key);
+                if (capControls.get(key).checked) next.searchParams.delete(key);
                 else next.searchParams.set(key, '0');
             }
             if (capState.scale == null) next.searchParams.delete('scale');
@@ -452,56 +552,113 @@
             else next.searchParams.delete('scene');
             location.replace(next.toString());
         };
-        let resInput = null;
+        let resTrack = null;
+        let resFill = null;
+        let resHover = null;
+        let resThumb = null;
         let resVal = null;
         if (capState) {
-            const capRow = document.createElement('div');
-            capRow.className = 'cap-row';
-            const checksWrap = document.createElement('span');
-            checksWrap.className = 'cap-checks';
-            for (const { key } of capState.defs) {
-                const label = document.createElement('label');
-                const input = document.createElement('input');
-                input.type = 'checkbox';
-                input.id = key;
-                input.addEventListener('change', reloadWithCaps);
-                label.append(input, key);
-                checksWrap.append(label);
-                capControls.set(key, { label, input });
+            const togglesWrap = document.createElement('div');
+            togglesWrap.className = 'cap-toggles';
+            for (const { key, feature } of capState.defs) {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.id = key;
+                btn.className = 'cap-toggle';
+                btn.setAttribute('role', 'switch');
+                btn.setAttribute('aria-checked', 'true');
+                const dot = document.createElement('span');
+                dot.className = 'cap-dot';
+                dot.setAttribute('aria-hidden', 'true');
+                btn.append(dot, key);
+                const ctrl = { btn, checked: true, feature };
+                btn.addEventListener('click', () => {
+                    if (btn.disabled) return;
+                    ctrl.checked = !ctrl.checked;
+                    reloadWithCaps();
+                });
+                togglesWrap.append(btn);
+                capControls.set(key, ctrl);
             }
-            capRow.append(checksWrap);
+
             const sep = document.createElement('span');
             sep.className = 'cap-sep';
             sep.setAttribute('aria-hidden', 'true');
-            const resWrap = document.createElement('span');
+
+            const resWrap = document.createElement('div');
             resWrap.className = 'cap-res';
             resWrap.title = 'XR resolution scale (applies on next VR/AR entry)';
-            resInput = document.createElement('input');
-            resInput.type = 'range';
-            resInput.id = 'xrRes';
-            resInput.min = '0.5';
-            resInput.max = '1';
-            resInput.step = '0.05';
-            resInput.setAttribute('aria-label', 'XR resolution scale');
+            const resLabel = document.createElement('span');
+            resLabel.className = 'cap-res-label';
+            resLabel.textContent = 'xr res';
+
+            resTrack = document.createElement('div');
+            resTrack.className = 'cap-track';
+            resTrack.setAttribute('role', 'slider');
+            resTrack.setAttribute('aria-label', 'XR resolution scale');
+            resTrack.setAttribute('aria-valuemin', String(XR_SCALE_MIN));
+            resTrack.setAttribute('aria-valuemax', String(XR_SCALE_MAX));
+            resTrack.tabIndex = 0;
+
+            resFill = document.createElement('span');
+            resFill.className = 'cap-fill';
+            resHover = document.createElement('span');
+            resHover.className = 'cap-hover';
+            resThumb = document.createElement('span');
+            resThumb.className = 'cap-thumb';
+            resTrack.append(resFill, resHover, resThumb);
+
             resVal = document.createElement('button');
             resVal.type = 'button';
             resVal.className = 'cap-res-val';
-            resInput.addEventListener('input', () => {
-                capState.scale = Math.round(Number(resInput.value) * 100) / 100;
-                syncScaleUrl();
-                syncCapUI();
-                applyProps();
+            resVal.addEventListener('click', () => commitScale(DEFAULT_XR_SCALE));
+
+            let draggingRes = false;
+            const ratioFromEvent = (event) => {
+                const rect = resTrack.getBoundingClientRect();
+                if (!rect.width) return 0;
+                return Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width));
+            };
+            const applyResPointer = (event) => {
+                const r = ratioFromEvent(event);
+                resHover.style.width = `${r * 100}%`;
+                commitScale(XR_SCALE_MIN + r * (XR_SCALE_MAX - XR_SCALE_MIN));
+            };
+            resTrack.addEventListener('pointerdown', (event) => {
+                draggingRes = true;
+                resTrack.setPointerCapture(event.pointerId);
+                applyResPointer(event);
             });
-            resVal.addEventListener('click', () => {
-                if (capState.scale == null) return;
-                capState.scale = null;
-                syncScaleUrl();
-                syncCapUI();
-                applyProps();
+            resTrack.addEventListener('pointermove', (event) => {
+                const r = ratioFromEvent(event);
+                resHover.style.width = `${r * 100}%`;
+                if (draggingRes) applyResPointer(event);
             });
-            resWrap.append('xr res', resInput, resVal);
-            capRow.append(sep, resWrap);
-            capMenu.append(capRow);
+            resTrack.addEventListener('pointerleave', () => { resHover.style.width = '0%'; });
+            const endResDrag = (event) => {
+                draggingRes = false;
+                if (resTrack.hasPointerCapture(event.pointerId)) resTrack.releasePointerCapture(event.pointerId);
+            };
+            resTrack.addEventListener('pointerup', endResDrag);
+            resTrack.addEventListener('pointercancel', () => { draggingRes = false; });
+            resTrack.addEventListener('dblclick', () => commitScale(DEFAULT_XR_SCALE));
+            resTrack.addEventListener('keydown', (event) => {
+                const cur = capState.scale ?? DEFAULT_XR_SCALE;
+                const map = {
+                    ArrowLeft: cur - XR_SCALE_STEP,
+                    ArrowDown: cur - XR_SCALE_STEP,
+                    ArrowRight: cur + XR_SCALE_STEP,
+                    ArrowUp: cur + XR_SCALE_STEP,
+                    Home: XR_SCALE_MIN,
+                    End: XR_SCALE_MAX,
+                };
+                if (!(event.key in map)) return;
+                event.preventDefault();
+                commitScale(map[event.key]);
+            });
+
+            resWrap.append(resLabel, resTrack, resVal);
+            capMenu.append(togglesWrap, sep, resWrap);
         }
         const setCapMenuOpen = (open) => {
             capMenu.hidden = !open;
@@ -511,19 +668,23 @@
             if (!capState) return;
             capBtn.dataset.modified = String(capState.strip.size > 0 || capState.scale != null);
             for (const { key, feature } of capState.defs) {
-                const { label, input } = capControls.get(key);
+                const ctrl = capControls.get(key);
                 const avail = capState.real ? capState.real[key] : true;
-                input.disabled = !avail;
-                label.classList.toggle('disabled', !avail);
-                label.title = avail ? '' : 'Not supported';
-                input.checked = capState.active ? capState.active[key] : (avail && !capState.strip.has(feature));
+                ctrl.checked = capState.active ? capState.active[key] : (avail && !capState.strip.has(feature));
+                ctrl.btn.disabled = !avail;
+                ctrl.btn.setAttribute('aria-checked', String(ctrl.checked));
+                ctrl.btn.title = avail ? feature : `${feature} (Not supported)`;
             }
-            if (resInput && resVal) {
+            if (resTrack && resFill && resThumb && resVal) {
                 const shown = capState.scale ?? DEFAULT_XR_SCALE;
-                resInput.value = shown.toFixed(2);
+                const r = scaleRatio(shown);
                 resVal.textContent = shown.toFixed(2);
                 resVal.dataset.modified = String(capState.scale != null);
                 resVal.title = capState.scale != null ? 'Click to reset to default' : 'Default (0.85)';
+                resTrack.setAttribute('aria-valuenow', shown.toFixed(2));
+                resTrack.setAttribute('aria-valuetext', shown.toFixed(2));
+                resFill.style.width = `${r * 100}%`;
+                resThumb.style.left = `clamp(2px, ${r * 100}%, calc(100% - 2px))`;
             }
         };
         if (capState) capState.onUpdate = syncCapUI;
