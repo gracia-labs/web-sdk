@@ -230,7 +230,6 @@ export class Viewer {
         const player = await Player.create({
             device: renderer.backend.device,
             format: navigator.gpu.getPreferredCanvasFormat(),
-            maxSplatsCount: 8_000_000,
         });
 
         return new Viewer(player, renderer);

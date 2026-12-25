@@ -211,7 +211,7 @@ declare class ExternalAudio {
 }
 
 declare class GraciaApp {
-    static create(Player: any, { container, device, audio, backend, xrBackend, xrScale, plugins, maxSplatsCount, }?: {
+    static create(Player: any, { container, device, audio, backend, xrBackend, xrScale, plugins, }?: {
         container: HTMLElement;
         device?: GPUDevice | null;
         audio?: {
@@ -222,7 +222,6 @@ declare class GraciaApp {
         xrBackend?: "auto" | "webgl" | "webgpu";
         xrScale?: number;
         plugins?: GraciaPlugin$1[];
-        maxSplatsCount?: number;
     }): Promise<GraciaApp>;
     static #acquireDevice(Player: any, xrCompatible: any): any;
     constructor(init: any);
@@ -527,7 +526,6 @@ declare class SplatsObject extends Mesh<BufferGeometry<three.NormalBufferAttribu
     syncAudio(renderer: any, scene: any, camera: any, xrCam?: null): any;
     syncObject(effectivelyVisible: any): void;
     updateBounds(): void;
-    dispose(): void;
     [Symbol.dispose](): void;
     #private;
 }
