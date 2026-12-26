@@ -1,5 +1,5 @@
 const MAX_PASSES = 256;
-const SLOT_COUNT = 8;
+const SLOT_COUNT = 16;
 
 const WGPU_BPP = {
     r8unorm: 1, r8snorm: 1, r8uint: 1, r8sint: 1, stencil8: 1,
@@ -112,13 +112,19 @@ export function createProbe(targetCanvas, trackAllocations = true) {
     let bufBytes = 0, texBytes = 0, peakVram = 0;
     let paused = false;
     let workerMsgs = 0;
-    const devices = [], glContexts = [], cleanups = [];
+    const devices = [], adapters = [], glContexts = [], gpuErrors = [], cleanups = [];
 
     const bump = () => { if (bufBytes + texBytes > peakVram) peakVram = bufBytes + texBytes; };
 
-    const hookWgpu = (device) => {
+    const hookWgpu = (device, adapter) => {
         if (!device || devices.includes(device)) return;
         devices.push(device);
+        if (adapter && !adapters.includes(adapter)) adapters.push(adapter);
+        const onUncaptured = (e) => {
+            if (gpuErrors.length < 16) gpuErrors.push(e?.error?.message ?? String(e?.error ?? e));
+        };
+        device.addEventListener?.("uncapturederror", onUncaptured);
+        cleanups.push(() => device.removeEventListener?.("uncapturederror", onUncaptured));
         if (!trackAllocations) return;
         const sizes = new Map();
         const wrapAlloc = (method, isTex) => {
@@ -231,7 +237,7 @@ export function createProbe(targetCanvas, trackAllocations = true) {
             const feats = new Set(desc?.requiredFeatures ?? []);
             if (trackAllocations && this.features?.has("timestamp-query")) feats.add("timestamp-query");
             const dev = await orig.call(this, { ...desc, requiredFeatures: [...feats] });
-            hookWgpu(dev);
+            hookWgpu(dev, this);
             return dev;
         };
         cleanups.push(() => { GPUAdapter.prototype.requestDevice = orig; });
@@ -261,10 +267,12 @@ export function createProbe(targetCanvas, trackAllocations = true) {
     return {
         withoutTracking(fn) { paused = true; try { return fn(); } finally { paused = false; } },
         get primaryDevice() { return devices.at(-1) ?? null; },
+        get primaryAdapter() { return adapters.at(-1) ?? null; },
         get primaryGl() { return glContexts.find((g) => g.canvas === targetCanvas) ?? glContexts[0] ?? null; },
         get allDevices() { return devices; },
         get allGl() { return glContexts; },
         get workerMessages() { return workerMsgs; },
+        get gpuErrors() { return gpuErrors.slice(); },
         snapshot() {
             return {
                 vramLiveBytes: bufBytes + texBytes,
@@ -328,32 +336,35 @@ function createWebGLTimer(gl) {
 }
 
 function createWebGPUTimer(device) {
-    const samples = [], queueSamples = [];
-    let useTimestamps = Boolean(device.features?.has("timestamp-query") && typeof GPUCommandEncoder !== "undefined");
+    const samples = [], sumSamples = [], queueSamples = [], computeSamples = [], renderSamples = [], perPass = [], mapErrors = [];
+    const hasTimestampQuery = Boolean(device.features?.has("timestamp-query") && typeof GPUCommandEncoder !== "undefined");
+    let useTimestamps = hasTimestampQuery;
     const slots = useTimestamps ? Array.from({ length: SLOT_COUNT }, () => {
         const count = MAX_PASSES * 2, byteSize = count * 8;
         return {
             querySet: device.createQuerySet({ type: "timestamp", count }),
             resolveBuf: device.createBuffer({ size: byteSize, usage: GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC }),
             readBuf: device.createBuffer({ size: byteSize, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ }),
-            busy: false, passes: 0,
+            busy: false, passes: 0, meta: [],
         };
     }) : [];
 
     let currentSlot = null, frameRecord = false, frameStart = 0, pendingReads = 0, disposed = false;
-    let tsTried = 0, tsValid = 0, recordedPasses = 0, recordedPassFrames = 0, overflowed = 0;
+    let tsTried = 0, tsValid = 0, tsZero = 0, slotMisses = 0, recordedPasses = 0, recordedPassFrames = 0, overflowed = 0;
+    let minPassDeltaNs = 0n;
 
     // Wrap GPUCommandEncoder.prototype so passes attach to the live frame slot even on pre-created encoders (e.g. Babylon).
     let restoreProto = null;
     if (useTimestamps) {
         const origCompute = GPUCommandEncoder.prototype.beginComputePass;
         const origRender = GPUCommandEncoder.prototype.beginRenderPass;
-        const wrap = (orig) => function (desc) {
+        const wrap = (orig, kind) => function (desc) {
             const d = desc ?? {};
             const slot = currentSlot;
             if (useTimestamps && slot && !d.timestampWrites) {
                 if (slot.passes < MAX_PASSES) {
                     const idx = slot.passes++;
+                    slot.meta[idx] = { kind, label: d.label || "" };
                     return orig.call(this, {
                         ...d,
                         timestampWrites: { querySet: slot.querySet, beginningOfPassWriteIndex: idx * 2, endOfPassWriteIndex: idx * 2 + 1 },
@@ -363,8 +374,8 @@ function createWebGPUTimer(device) {
             }
             return orig.call(this, desc);
         };
-        GPUCommandEncoder.prototype.beginComputePass = wrap(origCompute);
-        GPUCommandEncoder.prototype.beginRenderPass = wrap(origRender);
+        GPUCommandEncoder.prototype.beginComputePass = wrap(origCompute, "compute");
+        GPUCommandEncoder.prototype.beginRenderPass = wrap(origRender, "render");
         restoreProto = () => {
             GPUCommandEncoder.prototype.beginComputePass = origCompute;
             GPUCommandEncoder.prototype.beginRenderPass = origRender;
@@ -372,7 +383,9 @@ function createWebGPUTimer(device) {
     }
 
     const resolveSlot = (slot, record) => {
-        const count = slot.passes * 2;
+        const passCount = slot.passes;
+        const count = passCount * 2;
+        const meta = slot.meta.slice(0, passCount);
         const enc = device.createCommandEncoder();
         enc.resolveQuerySet(slot.querySet, 0, count, slot.resolveBuf, 0);
         enc.copyBufferToBuffer(slot.resolveBuf, 0, slot.readBuf, 0, count * 8);
@@ -383,17 +396,58 @@ function createWebGPUTimer(device) {
             .then(() => {
                 if (disposed) return;
                 const words = new BigUint64Array(slot.readBuf.getMappedRange(0, count * 8));
-                let ns = 0n;
-                for (let i = 0; i < slot.passes; i++) {
+                let sumNs = 0n, cNs = 0n, rNs = 0n;
+                const intervals = [];
+                for (let i = 0; i < passCount; i++) {
                     const s = words[i * 2], e = words[i * 2 + 1];
-                    if (s !== 0n && e > s) ns += e - s;
+                    const dNs = s !== 0n && e > s ? e - s : 0n;
+                    sumNs += dNs;
+                    if (dNs > 0n) {
+                        intervals.push([s, e]);
+                        if (minPassDeltaNs === 0n || dNs < minPassDeltaNs) minPassDeltaNs = dNs;
+                    }
+                    if (meta[i]?.kind === "render") rNs += dNs;
+                    else cNs += dNs;
+                    if (record) {
+                        const bucket = (perPass[i] ??= { idx: i, kind: meta[i]?.kind ?? "?", label: meta[i]?.label ?? "", vals: [], zero: 0 });
+                        if (dNs > 0n) bucket.vals.push(Number(dNs) / 1e6);
+                        else bucket.zero++;
+                    }
                 }
                 slot.readBuf.unmap();
-                const ms = ns > 0n ? Number(ns) / 1e6 : 0;
-                if (ms > 0) { tsValid++; if (record) samples.push(ms); }
+                // Merge overlapping pass intervals so concurrent compute+render passes (e.g. Metal) are not double-counted.
+                let unionNs = 0n;
+                if (intervals.length) {
+                    intervals.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+                    let [curS, curE] = intervals[0];
+                    for (let i = 1; i < intervals.length; i++) {
+                        const [s, e] = intervals[i];
+                        if (s <= curE) { if (e > curE) curE = e; }
+                        else { unionNs += curE - curS; curS = s; curE = e; }
+                    }
+                    unionNs += curE - curS;
+                }
+                const ms = unionNs > 0n ? Number(unionNs) / 1e6 : 0;
+                if (ms > 0) {
+                    tsValid++;
+                    if (record) {
+                        samples.push(ms);
+                        sumSamples.push(Number(sumNs) / 1e6);
+                        computeSamples.push(Number(cNs) / 1e6);
+                        renderSamples.push(Number(rNs) / 1e6);
+                    }
+                } else {
+                    tsZero++;
+                }
             })
-            .catch(() => {})
+            .catch((err) => { if (mapErrors.length < 8) mapErrors.push(String(err)); })
             .finally(() => { tsTried++; slot.busy = false; pendingReads--; });
+    };
+
+    const round3 = (v) => (Number.isFinite(v) ? +v.toFixed(3) : null);
+    const shortStats = (arr) => {
+        const s = summarizeMs(arr, { allowZero: true });
+        return s ? { n: s.count, mean: round3(s.mean), p50: round3(s.p50), p95: round3(s.p95) } : null;
     };
 
     return {
@@ -401,6 +455,38 @@ function createWebGPUTimer(device) {
         get samples() { return samples.length ? samples : queueSamples; },
         get avgPasses() { return recordedPassFrames ? recordedPasses / recordedPassFrames : 0; },
         get passOverflow() { return overflowed; },
+        diagnostics() {
+            return {
+                hasTimestampQuery,
+                usedTimestamps: useTimestamps,
+                tsTried,
+                tsValid,
+                tsZero,
+                tsSamples: samples.length,
+                queueSamples: queueSamples.length,
+                slotMisses,
+                passOverflow: overflowed,
+                minPassDeltaUs: minPassDeltaNs > 0n ? round3(Number(minPassDeltaNs) / 1e3) : null,
+                unionMs: shortStats(samples),
+                sumMs: shortStats(sumSamples),
+                computeMs: shortStats(computeSamples),
+                renderMs: shortStats(renderSamples),
+                passes: perPass.map((p) => {
+                    const s = summarizeMs(p.vals);
+                    return {
+                        idx: p.idx,
+                        kind: p.kind,
+                        ...(p.label ? { label: p.label } : {}),
+                        n: p.vals.length,
+                        zero: p.zero,
+                        mean: s ? round3(s.mean) : 0,
+                        p50: s ? round3(s.p50) : 0,
+                        p95: s ? round3(s.p95) : 0,
+                    };
+                }),
+                ...(mapErrors.length ? { mapErrors } : {}),
+            };
+        },
         begin(record) {
             // Fall back cleanly to queue completion before measured frames if warmup timestamps produced zero valid values.
             if (record && useTimestamps && tsTried >= 8 && tsValid === 0) useTimestamps = false;
@@ -408,7 +494,8 @@ function createWebGPUTimer(device) {
             frameStart = performance.now();
             if (!useTimestamps) return;
             const free = slots.find((s) => !s.busy);
-            if (free) { free.passes = 0; currentSlot = free; }
+            if (free) { free.passes = 0; free.meta.length = 0; currentSlot = free; }
+            else if (record) slotMisses++;
         },
         end() {
             const slot = currentSlot;
@@ -442,11 +529,134 @@ function createWebGPUTimer(device) {
     };
 }
 
+/** Captures a single post-benchmark diagnostic frame profile (submits, passes, dispatches, draws, queue drain). */
+export async function profileWebGPUFrame(device, renderOneFrame) {
+    if (!device) return null;
+    const prof = { submits: 0, cmdBuffers: 0, writeBuffers: 0, writeBytes: 0, clearSizes: [], passes: [] };
+    const restores = [];
+    const patch = (proto, name, wrap) => {
+        if (!proto || typeof proto[name] !== "function") return;
+        const orig = proto[name];
+        proto[name] = wrap(orig);
+        restores.push(() => { proto[name] = orig; });
+    };
+    let activePass = null;
+    try {
+        if (typeof GPUQueue !== "undefined") {
+            patch(GPUQueue.prototype, "submit", (orig) => function (bufs) {
+                prof.submits++;
+                prof.cmdBuffers += bufs?.length ?? 0;
+                return orig.call(this, bufs);
+            });
+            patch(GPUQueue.prototype, "writeBuffer", (orig) => function (buf, off, data, dataOff, size) {
+                prof.writeBuffers++;
+                const bpe = data?.BYTES_PER_ELEMENT ?? 1;
+                prof.writeBytes += size !== undefined ? size * bpe : (data?.byteLength ?? 0);
+                return orig.call(this, buf, off, data, dataOff, size);
+            });
+        }
+        if (typeof GPUCommandEncoder !== "undefined") {
+            patch(GPUCommandEncoder.prototype, "clearBuffer", (orig) => function (buf, off, size) {
+                prof.clearSizes.push(size ?? buf?.size ?? -1);
+                return orig.call(this, buf, off, size);
+            });
+            patch(GPUCommandEncoder.prototype, "beginComputePass", (orig) => function (desc) {
+                activePass = { kind: "compute", ...(desc?.label ? { label: desc.label } : {}), dispatch: 0, dispatchIndirect: 0 };
+                prof.passes.push(activePass);
+                return orig.call(this, desc);
+            });
+            patch(GPUCommandEncoder.prototype, "beginRenderPass", (orig) => function (desc) {
+                activePass = { kind: "render", ...(desc?.label ? { label: desc.label } : {}), draw: 0, drawIndirect: 0, drawIndexed: 0, drawIndexedIndirect: 0 };
+                prof.passes.push(activePass);
+                return orig.call(this, desc);
+            });
+        }
+        if (typeof GPUComputePassEncoder !== "undefined") {
+            patch(GPUComputePassEncoder.prototype, "dispatchWorkgroups", (orig) => function (...a) {
+                if (activePass?.kind === "compute") activePass.dispatch++;
+                return orig.apply(this, a);
+            });
+            patch(GPUComputePassEncoder.prototype, "dispatchWorkgroupsIndirect", (orig) => function (...a) {
+                if (activePass?.kind === "compute") activePass.dispatchIndirect++;
+                return orig.apply(this, a);
+            });
+        }
+        if (typeof GPURenderPassEncoder !== "undefined") {
+            patch(GPURenderPassEncoder.prototype, "draw", (orig) => function (...a) {
+                if (activePass?.kind === "render") activePass.draw++;
+                return orig.apply(this, a);
+            });
+            patch(GPURenderPassEncoder.prototype, "drawIndirect", (orig) => function (...a) {
+                if (activePass?.kind === "render") activePass.drawIndirect++;
+                return orig.apply(this, a);
+            });
+            patch(GPURenderPassEncoder.prototype, "drawIndexed", (orig) => function (...a) {
+                if (activePass?.kind === "render") activePass.drawIndexed++;
+                return orig.apply(this, a);
+            });
+            patch(GPURenderPassEncoder.prototype, "drawIndexedIndirect", (orig) => function (...a) {
+                if (activePass?.kind === "render") activePass.drawIndexedIndirect++;
+                return orig.apply(this, a);
+            });
+        }
+        const t0 = performance.now();
+        renderOneFrame();
+        prof.cpuMs = +(performance.now() - t0).toFixed(3);
+        await device.queue.onSubmittedWorkDone();
+        prof.queueDoneMs = +(performance.now() - t0).toFixed(3);
+    } finally {
+        for (let i = restores.length - 1; i >= 0; i--) restores[i]();
+    }
+    return prof;
+}
+
+/** Collects browser, display, and WebGPU adapter metadata once for diagnostic logs. */
+export async function collectEnvironmentInfo() {
+    const env = {
+        userAgent: navigator.userAgent,
+        platform: navigator.platform,
+        dpr: window.devicePixelRatio || 1,
+        hasWebGPU: Boolean(navigator.gpu),
+        preferredFormat: navigator.gpu?.getPreferredCanvasFormat?.() ?? null,
+    };
+    if (navigator.gpu) {
+        try {
+            const adapter = await navigator.gpu.requestAdapter({ powerPreference: "high-performance" });
+            if (adapter) {
+                const rawInfo = adapter.info ?? (await adapter.requestAdapterInfo?.().catch(() => null));
+                const lim = adapter.limits;
+                env.adapter = {
+                    features: [...(adapter.features ?? [])].sort(),
+                    info: rawInfo ? {
+                        vendor: rawInfo.vendor ?? "",
+                        architecture: rawInfo.architecture ?? "",
+                        device: rawInfo.device ?? "",
+                        description: rawInfo.description ?? "",
+                        subgroupMinSize: rawInfo.subgroupMinSize ?? null,
+                        subgroupMaxSize: rawInfo.subgroupMaxSize ?? null,
+                        isFallbackAdapter: rawInfo.isFallbackAdapter ?? adapter.isFallbackAdapter ?? null,
+                    } : null,
+                    limits: lim ? {
+                        maxBufferSize: lim.maxBufferSize,
+                        maxStorageBufferBindingSize: lim.maxStorageBufferBindingSize,
+                        maxStorageBuffersPerShaderStage: lim.maxStorageBuffersPerShaderStage,
+                        maxComputeWorkgroupSizeX: lim.maxComputeWorkgroupSizeX,
+                        maxComputeWorkgroupStorageSize: lim.maxComputeWorkgroupStorageSize,
+                    } : null,
+                };
+            }
+        } catch (err) {
+            env.adapterError = String(err);
+        }
+    }
+    return env;
+}
+
 /** Creates the appropriate non-stalling GPU timer from the probe's captured device/context. */
 export function createGpuTimer(probe, backend) {
     return probe.withoutTracking(() => {
         if (backend === "WebGPU" && probe.primaryDevice) return createWebGPUTimer(probe.primaryDevice);
         if (backend === "WebGL2" && probe.primaryGl) return createWebGLTimer(probe.primaryGl);
-        return { method: null, samples: [], begin() {}, end() {}, poll() {}, async flush() {}, dispose() {} };
+        return { method: null, samples: [], diagnostics() { return null; }, begin() {}, end() {}, poll() {}, async flush() {}, dispose() {} };
     });
 }

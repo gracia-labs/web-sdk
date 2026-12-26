@@ -177,7 +177,62 @@ async function runSuite() {
             },
         });
         runMeta.dims = out.dims;
+        runMeta.env = out.env;
         state.lastRun = runMeta;
+        const diagDump = {
+            scene: {
+                name: runMeta.sogName,
+                splats: runMeta.sogMeta.count,
+                shBands: runMeta.sogMeta.shBands,
+                mb: +(runMeta.sogMeta.byteLength / 1048576).toFixed(2),
+                cameraMode: runMeta.config.cameraMode,
+                flipX: runMeta.config.flipX,
+            },
+            dims: runMeta.dims,
+            display: runMeta.display,
+            env: runMeta.env,
+            engines: runMeta.results.map((r) =>
+                r.status !== "ok"
+                    ? { id: r.id, name: r.name, status: r.status, error: r.error }
+                    : {
+                          id: r.id,
+                          name: r.name,
+                          backend: r.backend,
+                          sortMode: r.sortMode,
+                          workerSorts: r.workerSorts,
+                          fps: +r.fps.toFixed(1),
+                          low1Fps: +r.low1Fps.toFixed(1),
+                          vsyncCapped: r.vsyncCapped,
+                          loadMs: Math.round(r.loadMs),
+                          rafMs: r.raf ? { mean: +r.raf.mean.toFixed(3), p50: +r.raf.p50.toFixed(3), p95: +r.raf.p95.toFixed(3) } : null,
+                          cpuMs: r.cpu ? { mean: +r.cpu.mean.toFixed(3), p50: +r.cpu.p50.toFixed(3), p95: +r.cpu.p95.toFixed(3) } : null,
+                          gpuMethod: r.gpuMethod,
+                          gpuMs: r.gpu ? { mean: +r.gpu.mean.toFixed(3), p50: +r.gpu.p50.toFixed(3), p95: +r.gpu.p95.toFixed(3), n: r.gpu.count } : null,
+                          vramPeakMb: r.memory ? +(r.memory.vramPeakBytes / 1048576).toFixed(1) : null,
+                          diag: r.diag,
+                      },
+            ),
+        };
+        console.table(
+            diagDump.engines.map((e) => ({
+                engine: e.name,
+                backend: e.backend,
+                sort: e.sortMode,
+                fps: e.fps,
+                jitterMs: e.diag?.rafJitter?.mean ?? null,
+                gpuMethod: e.gpuMethod,
+                gpuMeanMs: e.gpuMs?.mean ?? null,
+                sumMs: e.diag?.timer?.sumMs?.mean ?? null,
+                compMs: e.diag?.timer?.computeMs?.mean ?? null,
+                rendMs: e.diag?.timer?.renderMs?.mean ?? null,
+                cpuMs: e.cpuMs?.mean ?? null,
+                submits: e.diag?.frameProfile?.submits ?? null,
+                queueDoneMs: e.diag?.frameProfile?.queueDoneMs ?? null,
+                subgroups: e.diag?.deviceFeatures?.includes("subgroups") ?? null,
+                f16: e.diag?.deviceFeatures?.includes("shader-f16") ?? null,
+            })),
+        );
+        console.log("[SOG-BENCH-DIAG]\n" + JSON.stringify(diagDump, null, 2));
     } finally {
         state.running = false;
         state.abort = null;

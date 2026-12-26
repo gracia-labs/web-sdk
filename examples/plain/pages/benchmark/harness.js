@@ -1,4 +1,4 @@
-import { createGpuTimer, createProbe, isVsyncCapped, summarizeMs } from "./probe.js";
+import { collectEnvironmentInfo, createGpuTimer, createProbe, isVsyncCapped, profileWebGPUFrame, summarizeMs } from "./probe.js";
 
 const COOLDOWN_MS = 350;
 const GPU_WARMUP_MS = 750;
@@ -250,9 +250,33 @@ async function measureEngine({ engine, stage, dims, sogBytes, sogMeta, camera, c
         await mounted.gpuTimer.flush();
 
         const raf = summarizeMs(rafSamples);
+        const rafDeltas = [];
+        for (let i = 1; i < rafSamples.length; i++) rafDeltas.push(Math.abs(rafSamples[i] - rafSamples[i - 1]));
+        const rafJitter = summarizeMs(rafDeltas, { allowZero: true });
         const cpu = summarizeMs(cpuSamples, { allowZero: true });
         const gpu = summarizeMs(mounted.gpuTimer.samples);
+        const gpuMethod = gpu ? mounted.gpuTimer.method : null;
+        const gpuPasses = mounted.gpuTimer.avgPasses ?? 0;
+        const gpuPassOverflow = mounted.gpuTimer.passOverflow ?? 0;
+        const timerDiag = mounted.gpuTimer.diagnostics?.() ?? null;
+        const dev = mounted.probe.primaryDevice;
+        const deviceFeatures = dev?.features ? [...dev.features].sort() : null;
+
+        // Capture a 1-frame WebGPU command breakdown after measurement so timed frames stay untouched.
+        let frameProfile = null;
+        if (!signal.aborted && mounted.instance.backend === "WebGPU" && dev) {
+            mounted.gpuTimer.dispose();
+            mounted.gpuTimer = null;
+            const now = await nextFrame();
+            camera.setStep(0, config.measuredFrames, config.cameraMode);
+            const cam = camera.snapshot(dims.pixelW, dims.pixelH);
+            frameProfile = await mounted.probe.withoutTracking(() =>
+                profileWebGPUFrame(dev, () => mounted.instance.render(cam, 1 / 60, now)),
+            ).catch((e) => ({ error: String(e) }));
+        }
+
         const sortMode = mounted.instance.sortMode ?? (mounted.instance.backend === "WebGPU" ? "GPU" : "CPU");
+        const gpuErrors = mounted.probe.gpuErrors;
         return {
             id: engine.id,
             name: engine.name,
@@ -260,8 +284,8 @@ async function measureEngine({ engine, stage, dims, sogBytes, sogMeta, camera, c
             backend: mounted.instance.backend,
             sortMode,
             workerSorts,
-            gpuPasses: mounted.gpuTimer.avgPasses ?? 0,
-            gpuPassOverflow: mounted.gpuTimer.passOverflow ?? 0,
+            gpuPasses,
+            gpuPassOverflow,
             splatCount: mounted.instance.splatCount ?? sogMeta.count,
             cutSplats: mounted.instance.cutSplats ?? 0,
             loadMs,
@@ -271,12 +295,21 @@ async function measureEngine({ engine, stage, dims, sogBytes, sogMeta, camera, c
             raf,
             cpu,
             gpu,
-            gpuMethod: gpu ? mounted.gpuTimer.method : null,
+            gpuMethod,
             fps: raf ? 1000 / raf.mean : 0,
             low1Fps: raf ? 1000 / raf.p99 : 0,
             estGpuFps: gpu ? 1000 / gpu.mean : null,
             vsyncCapped: isVsyncCapped(raf, gpu, display),
             memory,
+            diag: {
+                deviceFeatures,
+                rafJitter: rafJitter
+                    ? { mean: +rafJitter.mean.toFixed(2), p95: +rafJitter.p95.toFixed(2), max: +rafJitter.max.toFixed(2) }
+                    : null,
+                timer: timerDiag,
+                frameProfile,
+                ...(gpuErrors.length ? { gpuErrors } : {}),
+            },
             rafSeries: rafSamples,
         };
     } finally {
@@ -288,6 +321,7 @@ async function measureEngine({ engine, stage, dims, sogBytes, sogMeta, camera, c
 /** Preloads bundles, warms up the GPU, then benchmarks every registered engine sequentially in the same environment. */
 export async function runBenchmark({ engines, stage, sogBytes, sogMeta, camera, config, display, signal, onProgress, onResult }) {
     const dims = measureStage(stage);
+    const env = await collectEnvironmentInfo();
     const results = [];
     camera.clearInput();
     camera.captureAnchor();
@@ -317,5 +351,5 @@ export async function runBenchmark({ engines, stage, sogBytes, sogMeta, camera, 
     } finally {
         camera.restoreAnchor();
     }
-    return { dims, results };
+    return { dims, env, results };
 }
