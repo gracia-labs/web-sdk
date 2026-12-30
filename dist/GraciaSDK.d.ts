@@ -12,11 +12,14 @@ declare class GraciaSplats {
     get entity(): any;
     dispose(): void;
     renderFrame(): void;
+    [Symbol.dispose](): void;
     #private;
 }
 
-type GraciaMode$1 = "pw" | "hw" | "vr" | "ar";
-type XRBackend$1 = "auto" | "webgl" | "webgpu";
+type RendererKind$1 = "auto" | "webgpu" | "webgl";
+type ActiveRenderer$1 = "webgpu" | "webgl";
+type XRMode$1 = "none" | "vr" | "ar";
+type SourceFormat$1 = "grv" | "mint" | "sog";
 type CameraControlsType$1 = "orbit" | "look";
 interface CameraRotationLimits$1 {
     yaw?: [number, number];
@@ -69,19 +72,22 @@ interface SceneBounds$1 {
         z: number;
     }[][];
 }
-interface GraciaSource$1 {
-    url: string;
+interface StreamingItemSettings$1 {
+    resetPositionOnStart?: boolean;
+}
+interface SourceOptions$1 {
     id?: string;
     label?: string;
     displayName?: string;
-    audio?: string;
-    type?: "static" | "grv";
-    head?: ArrayBuffer | Uint8Array;
+    format?: SourceFormat$1;
+    token?: string;
+    audioUrl?: string;
     playback?: {
         url: string;
         token: string;
     };
     initialTransform?: SceneTransform$1 | null;
+    staticUrl?: string;
     staticTransform?: SceneTransform$1 | null;
     bounds?: SceneBounds$1 | null;
     origin?: "floor" | "eyes";
@@ -91,7 +97,6 @@ interface GraciaSource$1 {
         z: number;
     } | null;
     slowMo?: boolean;
-    staticUrl?: string;
     background?: string;
     controls?: CameraControlsType$1;
     rotationLimits?: CameraRotationLimits$1 | null;
@@ -101,32 +106,40 @@ interface GraciaSource$1 {
     resetPositionOnStart?: boolean;
     [key: string]: unknown;
 }
+interface UrlSource$1 extends SourceOptions$1 {
+    url: string;
+}
+interface FileSource$1 extends SourceOptions$1 {
+    file: File | FileSystemFileHandle;
+    url?: string;
+}
+interface StreamingSource$1 {
+    streamingId: string;
+    token: string;
+    label?: string;
+    settings?: StreamingItemSettings$1;
+    rawMetadata?: Record<string, unknown>;
+    [key: string]: unknown;
+}
+type GraciaSource$1 = string | UrlSource$1 | FileSource$1 | StreamingSource$1;
+type PlayableSource$1 = Exclude<GraciaSource$1, StreamingSource$1>;
+type ResolvedSource$1 = UrlSource$1 | FileSource$1;
 interface GraciaPlugin$1 {
     readonly xrFeatures?: readonly string[];
     readonly uiActive?: boolean;
     readonly uiDragging?: boolean;
-    onSource?(source: GraciaSource$1 | null, ctx: any): void;
-    onReady?(ctx: any): void;
-    onScreenFrame?(ctx: any): void;
-    onXRStart?(ctx: any): void | Promise<void>;
-    onXRInput?(ctx: any): void;
-    onXRFrame?(ctx: any): void;
-    onXRDraw?(target: any): void;
+    onSource?(source: ResolvedSource$1 | null, ctx: Record<string, unknown>): void;
+    onReady?(ctx: Record<string, unknown>): void;
+    onScreenFrame?(ctx: Record<string, unknown>): void;
+    onXRStart?(ctx: Record<string, unknown>): void | Promise<void>;
+    onXRInput?(ctx: Record<string, unknown>): void;
+    onXRFrame?(ctx: Record<string, unknown>): void;
+    onXRDraw?(target: unknown): void;
     onXRReset?(): void;
     onXREnd?(): void;
     dispose?(): void;
 }
 
-interface StreamingItemSettings$1 {
-    resetPositionOnStart?: boolean;
-}
-interface StreamingItem$1 {
-    streamingId: string;
-    token: string;
-    label?: string;
-    settings?: StreamingItemSettings$1;
-    rawMetadata?: Partial<GraciaSource$1>;
-}
 interface Vec3 {
     x: number;
     y: number;
@@ -138,7 +151,7 @@ interface Vec4 {
     z: number;
     w: number;
 }
-interface StreamingMetadata {
+interface StreamingMetadata$1 {
     name: string;
     fileType: {
         type: string;
@@ -165,15 +178,22 @@ interface StreamingMetadata {
     bounds?: SceneBounds$1 | null;
     sceneCenter?: Vec3 | null;
 }
-interface StreamingContentResponse {
-    metadata: StreamingMetadata | null;
+interface StreamingContentResponse$1 {
+    metadata: StreamingMetadata$1 | null;
     audioFileLink: string | null;
     grvUrl: string | null;
 }
-declare function fetchStreamingMetadata(baseUrl: string, streamingId: string, token: string, signal?: AbortSignal): Promise<StreamingContentResponse>;
-declare function buildApiSources(items: StreamingItem$1[], baseUrl: string, signal?: AbortSignal): Promise<GraciaSource$1[]>;
+interface ResolveSourcesOptions$1 {
+    streamingBaseUrl?: string;
+    signal?: AbortSignal;
+}
+declare function inferFormat(name?: string): SourceFormat$1;
+declare function isStreamingSource(src: GraciaSource$1): src is StreamingSource$1;
+declare function normalizeSource(src: Exclude<GraciaSource$1, StreamingSource$1>): ResolvedSource$1;
+declare function fetchStreamingMetadata(baseUrl: string, streamingId: string, token: string, signal?: AbortSignal): Promise<StreamingContentResponse$1>;
+declare function resolveSources(sources: readonly GraciaSource$1[], options?: ResolveSourcesOptions$1): Promise<ResolvedSource$1[]>;
 
-declare function envCoefsFromPreset(p: any): Float32Array<ArrayBuffer>;
+declare function envCoefsFromPreset(p: any, strength?: number): Float32Array<ArrayBuffer>;
 declare const ENV_PRESETS: Record<EnvPresetName$1, EnvPreset | null>;
 type EnvPreset = {
     ambient: number[];
@@ -204,66 +224,70 @@ declare class ExternalAudio {
     seek(t: any): void;
     load(url: any): Promise<void>;
     unload(): void;
-    setSourcePose(modelMatrix: any, localPosition?: null, positionScale?: number): void;
+    setSourcePose(modelMatrix: ArrayLike<number>, localPosition?: {
+        x?: number;
+        y?: number;
+        z?: number;
+    } | ArrayLike<number> | null, positionScale?: number): void;
     setListenerPose(m: any): void;
     dispose(): void;
     #private;
 }
 
 declare class GraciaApp {
-    static create(Player: any, { container, device, audio, backend, xrBackend, xrScale, plugins, }?: {
+    static create(Player: any, { container, device, audio, renderer, xrRenderer, xrScale, plugins, }?: {
         container: HTMLElement;
         device?: GPUDevice | null;
         audio?: {
             context: AudioContext;
             destination?: AudioNode;
         } | null;
-        backend?: "pure" | "hybrid";
-        xrBackend?: "auto" | "webgl" | "webgpu";
+        renderer?: "auto" | "webgpu" | "webgl";
+        xrRenderer?: "auto" | "webgpu" | "webgl";
         xrScale?: number;
         plugins?: GraciaPlugin$1[];
     }): Promise<GraciaApp>;
-    static #acquireDevice(Player: any, xrCompatible: any): any;
     constructor(init: any);
     xrScale: any;
     onProgress: ((percent: number) => void) | null;
     onReady: (() => void) | null;
     onError: ((error: Error, phase?: string) => void) | null;
     onFrame: (() => void) | null;
-    onEnded: ((source: GraciaSource$1 | null) => void) | null;
-    onModeChange: ((mode: GraciaMode$1, prevMode: GraciaMode$1) => void) | null;
+    onEnded: ((source: ResolvedSource$1 | null) => void) | null;
+    onRendererChange: ((renderer: ActiveRenderer$1, prev: ActiveRenderer$1) => void) | null;
+    onXRChange: ((xr: XRMode$1, prev: XRMode$1) => void) | null;
     get player(): any;
     get device(): any;
     get canvas(): any;
     get audio(): any;
     get camera(): any;
     get xr(): any;
-    get source(): GraciaSource$1 | null;
+    get source(): ResolvedSource$1 | null;
     get objects(): any;
-    get backend(): any;
-    get mode(): any;
-    get xrBackend(): any;
+    get renderer(): "webgpu" | "webgl";
+    get xrMode(): any;
+    get xrRenderer(): any;
     get audioEnabled(): any;
     enableAudio(): void;
     disableAudio(): void;
     setVolume(v: any): void;
     checkXR(): Promise<void>;
-    supports(mode: any): any;
+    supportsXR(mode: any): any;
     start(): void;
     stop(): void;
     setBackground(color: any): void;
-    setBackend(next: "pure" | "hybrid"): void;
+    setRenderer(next: any): void;
     setInitialTransform(tf: any): void;
     open(source: any): Promise<void>;
-    add(src: any, { transform, visibility, play }?: {
-        transform?: null | undefined;
-        visibility?: number | undefined;
-        play?: boolean | undefined;
+    add(src: PlayableSource$1, { transform, visibility, play }?: {
+        transform?: SceneTransform$1 | ArrayLike<number> | null;
+        visibility?: number;
+        play?: boolean;
     }): Promise<any>;
     remove(obj: any): void;
     close(): void;
-    enterXR(mode?: string, { scale }?: {
-        scale?: any;
+    enterXR(mode?: "vr" | "ar", { scale }?: {
+        scale?: number;
     }): Promise<any>;
     exitXR(): Promise<void>;
     dispose(): void;
@@ -271,46 +295,51 @@ declare class GraciaApp {
     #private;
 }
 
-declare const PLAYBACK_SPEEDS: readonly number[];
-
-declare function screenView(center: ArrayLike<number>, origin?: "floor" | "eyes"): {
-    eye: number[];
-    target: number[];
-};
-
-declare function loadGraciaPlayer(wasmSpecifier?: string): Promise<any>;
+declare function loadGraciaPlayer(wasmSpecifier?: string, { retries, delayMs, signal }?: {
+    retries?: number;
+    delayMs?: number;
+    signal?: AbortSignal | null;
+}): Promise<any>;
 
 type EnvPresetName = EnvPresetName$1;
+type ActiveRenderer = ActiveRenderer$1;
 type CameraControlsType = CameraControlsType$1;
 type CameraRotationLimits = CameraRotationLimits$1;
-type GraciaMode = GraciaMode$1;
+type FileSource = FileSource$1;
 type GraciaPlugin = GraciaPlugin$1;
 type GraciaSource = GraciaSource$1;
+type PlayableSource = PlayableSource$1;
+type RendererKind = RendererKind$1;
+type ResolvedSource = ResolvedSource$1;
 type SceneBounds = SceneBounds$1;
 type SceneTransform = SceneTransform$1;
-type XRBackend = XRBackend$1;
-type StreamingItem = StreamingItem$1;
+type SourceFormat = SourceFormat$1;
+type SourceOptions = SourceOptions$1;
 type StreamingItemSettings = StreamingItemSettings$1;
+type StreamingSource = StreamingSource$1;
+type UrlSource = UrlSource$1;
+type XRMode = XRMode$1;
+type ResolveSourcesOptions = ResolveSourcesOptions$1;
+type StreamingContentResponse = StreamingContentResponse$1;
+type StreamingMetadata = StreamingMetadata$1;
 
 interface GraciaEventLogger {
     event?(name: string, data?: Record<string, unknown>): void;
     error?(error: Error, data?: Record<string, unknown>): void;
 }
 interface UseGraciaPlayerOptions {
-    containerRef: RefObject<HTMLElement>;
+    containerRef: RefObject<HTMLElement | null>;
     device?: GPUDevice | null;
-    mode?: GraciaMode;
-    xrBackend?: XRBackend;
+    renderer?: RendererKind;
+    xrRenderer?: RendererKind;
     xrScale?: number;
-    manipulator?: any | false;
-    overlay?: any;
-    boundaryRenderer?: any;
     plugins?: GraciaPlugin[];
-    moduleUrl?: string;
-    moduleFactory?: () => Promise<any>;
+    wasmUrl?: string;
+    moduleFactory?: () => Promise<unknown>;
     onReady?: () => void;
     onProgress?: (percent: number) => void;
-    onModeChange?: (mode: GraciaMode, prevMode: GraciaMode) => void;
+    onRendererChange?: (renderer: ActiveRenderer, prev: ActiveRenderer) => void;
+    onXRChange?: (xr: XRMode, prev: XRMode) => void;
     onXRStart?: () => void;
     onXREnd?: () => void;
     eventLogger?: GraciaEventLogger;
@@ -318,12 +347,13 @@ interface UseGraciaPlayerOptions {
 interface GraciaPlayback {
     isPlaying: boolean;
     isBuffering: boolean;
-    currentTime: number;
     duration: number;
     isMuted: boolean;
     hasSounds: boolean;
     volume: number;
     speed: number;
+    getTime(): number;
+    subscribeTime(listener: () => void): () => void;
     play(): void;
     pause(): void;
     togglePlay(): void;
@@ -342,52 +372,71 @@ interface GraciaCamera {
 interface GraciaXR {
     vrSupported: boolean;
     arSupported: boolean;
+    mode: XRMode;
     isActive: boolean;
-    backend: "webgl" | "webgpu";
+    renderer: ActiveRenderer;
     enter(mode?: "vr" | "ar"): Promise<void>;
     exit(): Promise<void>;
-    setMode(mode: GraciaMode): Promise<void>;
 }
 interface GraciaPlayerState {
     app: GraciaApp | null;
-    player: any | null;
+    player: unknown | null;
     device: GPUDevice | null;
-    overlay: any | null;
     isInitialized: boolean;
     isLoading: boolean;
     isContentReady: boolean;
     progress: number;
-    mode: GraciaMode;
+    renderer: ActiveRenderer;
+    xrMode: XRMode;
     error: Error | null;
     isRebuffering: boolean;
-    open(source: GraciaSource): void;
+    open(source: PlayableSource): void;
     close(): void;
+    setRenderer(renderer: ActiveRenderer): void;
     dispose(): void;
     playback: GraciaPlayback;
     camera: GraciaCamera;
     xr: GraciaXR;
 }
 
+declare function usePlaybackTime(playback: GraciaPlayback): number;
 declare function useGraciaPlayer(options: UseGraciaPlayerOptions): GraciaPlayerState;
 
 interface GraciaPlaylist {
-    sources: GraciaSource[];
+    sources: ResolvedSource[];
     index: number;
     total: number;
-    currentSource: GraciaSource | null;
+    currentSource: ResolvedSource | null;
     hasNext: boolean;
     hasPrev: boolean;
     hasAudio: boolean;
-    setSources(sources: GraciaSource[]): void;
-    loadFromApi(items: StreamingItem[], baseUrl: string): Promise<void>;
+    setSources(sources: ResolvedSource[]): void;
+    load(sources: readonly GraciaSource[], streamingBaseUrl?: string): Promise<void>;
     next(): void;
     prev(): void;
     goTo(index: number): void;
 }
 interface GraciaPlaylistOptions {
-    onSceneEnd?(source: GraciaSource, index: number): void;
+    overlay?: {
+        sources?: ResolvedSource[];
+        sceneIndex?: number;
+        onSceneChange?: ((source: ResolvedSource, index: number) => void) | null;
+    } | null;
+    onSceneEnd?(source: ResolvedSource, index: number): void;
 }
 declare function useGraciaPlaylist(gracia: GraciaPlayerState, options?: GraciaPlaylistOptions): GraciaPlaylist;
+
+type PlayerErrorPhase = "init" | "load" | "xr" | "streaming" | "scenario" | "fullscreen" | "local-file";
+type PlayerErrorKind = "unsupported-browser" | "newer-scene" | "network" | "not-found" | "access-denied" | "server-error" | "load-failed" | "xr-failed" | "fullscreen-failed" | "local-file-failed" | "invalid-scenario" | "unknown";
+type PlayerErrorPresentation = "blocking" | "toast";
+interface PlayerError {
+    kind: PlayerErrorKind;
+    presentation: PlayerErrorPresentation;
+    recoverable: boolean;
+    title: string;
+    body: string;
+    cause: Error;
+}
 
 type SceneScenarioMetadata = {
     sceneOrder?: number;
@@ -404,44 +453,48 @@ type ScenarioPack = {
 declare const GRACIA_PLAYER_DEFAULT_CSS: string;
 declare function installGraciaPlayerStyles(root?: Document | ShadowRoot): void;
 
-type ScenarioStreamingItem = StreamingItem & SceneScenarioMetadata;
 type SceneSelectorMode = "menu" | "stepper" | "tabs";
-type XROverlayConfig = {
-    uiStyle?: "modern" | "classic";
-    bannerText?: string;
-};
-type XROverlayProp = false | XROverlayConfig | undefined;
-interface CommonProps {
-    muted?: boolean;
-    controls?: boolean;
-    cameraControls?: boolean;
-    sceneSelector?: SceneSelectorMode;
-    localFiles?: boolean;
-    xrOverlay?: XROverlayProp;
-    xrBackend?: XRBackend;
-    xrScale?: number;
-    className?: string;
-    style?: CSSProperties;
-    children?: ReactNode | ((api: GraciaPlayerRenderProps) => ReactNode);
-    moduleFactory?: () => Promise<unknown>;
-    onReady?: () => void;
-    onProgress?: (percent: number) => void;
-    onModeChange?: (mode: GraciaMode, prevMode: GraciaMode) => void;
-    onXRStart?: () => void;
-    onXREnd?: () => void;
-    onSceneChange?: (source: GraciaSource, index: number) => void;
-    onError?: (error: Error, data?: Record<string, unknown>) => void;
-    eventLogger?: GraciaEventLogger;
+type GraciaPlayerSource = string | (Exclude<GraciaSource, string> & SceneScenarioMetadata);
+interface XROverlayPlugin extends GraciaPlugin {
+    sources?: ResolvedSource[];
+    sceneIndex?: number;
+    onSceneChange?: ((source: ResolvedSource, index: number) => void) | null;
+    onBoundaryToggle?: ((visible: boolean) => void) | null;
+    scenario?: unknown;
+    eventLogger?: GraciaEventLogger | null;
 }
 interface GraciaPlayerRenderProps {
     gracia: GraciaPlayerState;
     playlist: GraciaPlaylist;
 }
-type GraciaPlayerProps = CommonProps & {
-    sources?: (GraciaSource & SceneScenarioMetadata)[];
-    streaming?: ScenarioStreamingItem[];
+interface GraciaPlayerProps {
+    sources?: readonly GraciaPlayerSource[];
+    streamingBaseUrl?: string;
     scenario?: ScenarioPack;
-};
+    muted?: boolean;
+    controls?: boolean;
+    cameraControls?: boolean;
+    sceneSelector?: SceneSelectorMode;
+    localFiles?: boolean;
+    renderer?: RendererKind;
+    xrRenderer?: RendererKind;
+    xrScale?: number;
+    plugins?: GraciaPlugin[];
+    wasmUrl?: string;
+    moduleFactory?: () => Promise<unknown>;
+    className?: string;
+    style?: CSSProperties;
+    children?: ReactNode | ((api: GraciaPlayerRenderProps) => ReactNode);
+    onReady?: () => void;
+    onProgress?: (percent: number) => void;
+    onRendererChange?: (renderer: ActiveRenderer, prev: ActiveRenderer) => void;
+    onXRChange?: (xr: XRMode, prev: XRMode) => void;
+    onXRStart?: () => void;
+    onXREnd?: () => void;
+    onSceneChange?: (source: ResolvedSource, index: number) => void;
+    onError?: (error: Error, data?: Record<string, unknown>) => void;
+    eventLogger?: GraciaEventLogger;
+}
 interface GraciaPlayerHandle {
     readonly gracia: GraciaPlayerState;
     readonly playlist: GraciaPlaylist;
@@ -449,14 +502,16 @@ interface GraciaPlayerHandle {
     play(): void;
     pause(): void;
     seek(time: number): void;
-    open(source: string | GraciaSource): void;
+    open(source: PlayableSource): void;
     close(): void;
     next(): void;
     prev(): void;
     goTo(index: number): void;
     resetCamera(): void;
     setCameraControls(type: CameraControlsType): void;
-    setMode(mode: GraciaMode): Promise<void>;
+    setRenderer(renderer: ActiveRenderer): void;
+    enterXR(mode?: "vr" | "ar"): Promise<void>;
+    exitXR(): Promise<void>;
     toggleFullscreen(): Promise<void>;
     openLocalFile(): Promise<void>;
 }
@@ -467,22 +522,18 @@ interface MountedGraciaPlayer {
     openLocalFile(): Promise<void>;
 }
 
-declare const GraciaPlayer: react.ForwardRefExoticComponent<CommonProps & {
-    sources?: (GraciaSource & SceneScenarioMetadata)[];
-    streaming?: ScenarioStreamingItem[];
-    scenario?: ScenarioPack;
-} & react.RefAttributes<GraciaPlayerHandle>>;
+declare const GraciaPlayer: react.ForwardRefExoticComponent<GraciaPlayerProps & react.RefAttributes<GraciaPlayerHandle>>;
 
 declare function mountGraciaPlayer(container: Element | DocumentFragment, props: GraciaPlayerProps): MountedGraciaPlayer;
 
 declare class SplatsObject extends Mesh<BufferGeometry<three.NormalBufferAttributes, three.BufferGeometryEventMap>, three.Material<three.MaterialEventMap> | three.Material<three.MaterialEventMap>[], three.Object3DEventMap> {
     constructor(player: any, { source, audioListener, autoAudio, enableMesh, visibility, autoPlay, }?: {
-        source?: null | undefined;
-        audioListener?: null | undefined;
-        autoAudio?: boolean | undefined;
-        enableMesh?: boolean | undefined;
-        visibility?: number | undefined;
-        autoPlay?: boolean | undefined;
+        source?: any;
+        audioListener?: any;
+        autoAudio?: boolean;
+        enableMesh?: boolean;
+        visibility?: number;
+        autoPlay?: boolean;
     });
     isSplatsObject: boolean;
     set visibility(value: number);
@@ -492,10 +543,10 @@ declare class SplatsObject extends Mesh<BufferGeometry<three.NormalBufferAttribu
     onBeforeRender: (renderer: any, scene: any, camera: any) => void;
     onBeforeShadow: (renderer: any, _object: any, _camera: any, shadowCamera: any) => void;
     get player(): any;
-    get object(): null;
-    get ready(): Promise<null>;
+    get object(): any;
+    get ready(): Promise<any>;
     get audioListener(): any;
-    get isVideo(): any;
+    get isDynamic(): any;
     get isReady(): any;
     get isBuffering(): any;
     get duration(): any;
@@ -514,7 +565,7 @@ declare class SplatsObject extends Mesh<BufferGeometry<three.NormalBufferAttribu
     setSpeed(speed: any): void;
     loop(start: any, end: any): void;
     unloop(): void;
-    setEnvLighting(coefs: any, scale?: number): void;
+    setEnvLighting(sh: any): void;
     clearEnvLighting(): void;
     getViewpoint(kind?: string): {
         position: Vector3;
@@ -523,7 +574,7 @@ declare class SplatsObject extends Mesh<BufferGeometry<three.NormalBufferAttribu
     getPivot(): Vector3 | null;
     setAudioListener(listener: any): void;
     unlockAudio(): void;
-    syncAudio(renderer: any, scene: any, camera: any, xrCam?: null): any;
+    syncAudio(renderer: any, scene: any, camera: any, xrCam?: any): any;
     syncObject(effectivelyVisible: any): void;
     updateBounds(): void;
     [Symbol.dispose](): void;
@@ -531,15 +582,16 @@ declare class SplatsObject extends Mesh<BufferGeometry<three.NormalBufferAttribu
 }
 
 declare class SceneManipulator {
-    constructor(player?: null, { directGrab, spawnOf, locked, scaleLocked }?: {
-        directGrab?: boolean | undefined;
-        spawnOf?: null | undefined;
-        locked?: boolean | undefined;
-        scaleLocked?: boolean | undefined;
+    constructor(player?: any, { directGrab, spawnOf, locked, scaleLocked }?: {
+        directGrab?: boolean;
+        spawnOf?: any;
+        locked?: boolean;
+        scaleLocked?: boolean;
     });
     xrFeatures: string[];
     onSource(source: any, { viewpoint, initialTransform }?: {
-        viewpoint?: null | undefined;
+        viewpoint?: any;
+        initialTransform?: any;
     }): void;
     onReady({ source, viewpoint }: {
         source: any;
@@ -553,7 +605,7 @@ declare class SceneManipulator {
     setOverlay(overlay: any): void;
     reset(): void;
     invalidateBBox(): void;
-    setInitialTransform(t: any, originOrViewpoint?: null, origin?: null): void;
+    setInitialTransform(t: any, originOrViewpoint?: any, origin?: any): void;
     reanchor(): void;
     get scene(): any;
     get scale(): any;
@@ -567,27 +619,6 @@ declare class SceneManipulator {
     get scaleLocked(): any;
     resetToInitial(): void;
     update(dt: any, frame: any, ref: any, sources: any, uiActive: any, uiDragging?: boolean): Float32Array;
-    #private;
-}
-
-declare class XRControls {
-    constructor(spawnOf?: null);
-    get position(): Float32Array;
-    get scale(): number;
-    get sceneTransform(): Float32Array;
-    set scaleLocked(v: boolean);
-    get scaleLocked(): boolean;
-    setCenter(cx: any, cy: any, cz: any): void;
-    setSceneTransform(t: any, originOrViewpoint?: null, originArg?: null): void;
-    spawn(viewer: any): boolean;
-    resetToInitial(): void;
-    reanchor(): void;
-    anchor(viewer: any): boolean;
-    reset(): void;
-    isHeld(side: any): boolean;
-    update(left: any, right: any, stickSrcs: any, dt: any, canGrip?: boolean, viewer?: null): void;
-    buildModelMatrix(): Float32Array;
-    buildRoomMatrix(): Float32Array;
     #private;
 }
 
@@ -829,8 +860,8 @@ declare class XROverlay {
     get sources(): GraciaSource$1[];
     set sceneIndex(i: number);
     get sceneIndex(): number;
-    set onSceneChange(fn: ((index: number) => void) | null);
-    get onSceneChange(): ((index: number) => void) | null;
+    set onSceneChange(fn: ((source: ResolvedSource, index: number) => void) | null);
+    get onSceneChange(): ((source: ResolvedSource, index: number) => void) | null;
     set onPresetChange(fn: ((name: string) => void) | null);
     get onPresetChange(): ((name: string) => void) | null;
     set boundaryVisible(v: boolean);
@@ -890,4 +921,4 @@ type BoundsMesh = {
     capStart: number;
 };
 
-export { BoundaryRenderer, type CameraControlsType, type CameraRotationLimits, ENV_PRESETS, type EnvPresetName, ExternalAudio, GRACIA_PLAYER_DEFAULT_CSS, GraciaApp, type GraciaCamera, type GraciaEventLogger, type GraciaMode, type GraciaPlayback, type GraciaPlayerHandle, type GraciaPlayerProps, type GraciaPlayerState, type GraciaPlaylist, type GraciaPlaylistOptions, type GraciaPlugin, GraciaPlayer as GraciaReactPlayer, type GraciaSource, GraciaSplats, type GraciaXR, ModernControls, type MountedGraciaPlayer, PLAYBACK_SPEEDS, POLYGON_MAX_CORNERS, POLYGON_MAX_LAYERS, SCREEN_LOOK, SECTOR_TILT_MAX, type ScenarioPack, type ScenarioStreamingItem, SceneBoundary, type SceneBounds, SceneManipulator, type SceneScenarioMetadata, type SceneSelectorMode, type SceneTransform, SplatsObject, type StreamingItem, type StreamingItemSettings, type UseGraciaPlayerOptions, type XRBackend, XRControls, XRInputReader, XROverlay, XR_LOOK, boundsShape, buildApiSources, envCoefsFromPreset, fetchStreamingMetadata, installGraciaPlayerStyles, isValidBounds, loadGraciaPlayer as loadGraciaModule, loadGraciaPlayer, mountGraciaPlayer, screenView, sectorApexShift, useGraciaPlayer, useGraciaPlaylist };
+export { type ActiveRenderer, BoundaryRenderer, type CameraControlsType, type CameraRotationLimits, ENV_PRESETS, type EnvPresetName, ExternalAudio, type FileSource, GRACIA_PLAYER_DEFAULT_CSS, GraciaApp, type GraciaCamera, type GraciaEventLogger, type GraciaPlayback, GraciaPlayer, type GraciaPlayerHandle, type GraciaPlayerProps, type GraciaPlayerRenderProps, type GraciaPlayerSource, type GraciaPlayerState, type GraciaPlaylist, type GraciaPlaylistOptions, type GraciaPlugin, type GraciaSource, GraciaSplats, type GraciaXR, ModernControls, type MountedGraciaPlayer, POLYGON_MAX_CORNERS, POLYGON_MAX_LAYERS, type PlayableSource, type PlayerError, type PlayerErrorKind, type PlayerErrorPhase, type PlayerErrorPresentation, type RendererKind, type ResolveSourcesOptions, type ResolvedSource, SCREEN_LOOK, SECTOR_TILT_MAX, type ScenarioPack, SceneBoundary, type SceneBounds, SceneManipulator, type SceneScenarioMetadata, type SceneSelectorMode, type SceneTransform, type SourceFormat, type SourceOptions, SplatsObject, type StreamingContentResponse, type StreamingItemSettings, type StreamingMetadata, type StreamingSource, type UrlSource, type UseGraciaPlayerOptions, XRInputReader, type XRMode, XROverlay, type XROverlayPlugin, XR_LOOK, boundsShape, envCoefsFromPreset, fetchStreamingMetadata, inferFormat, installGraciaPlayerStyles, isStreamingSource, isValidBounds, loadGraciaPlayer, mountGraciaPlayer, normalizeSource, resolveSources, sectorApexShift, useGraciaPlayer, useGraciaPlaylist, usePlaybackTime };

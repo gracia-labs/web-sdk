@@ -102,7 +102,7 @@
         controls.onPresetCycle = () => {
             presetIdx = (presetIdx + 1) % ENV_NAMES.length;
             const data = ENV_PRESETS[ENV_NAMES[presetIdx]];
-            data ? player.setEnvLighting(envCoefsFromPreset(data), 1.0) : player.clearEnvLighting();
+            data ? player.setEnvLighting(envCoefsFromPreset(data)) : player.clearEnvLighting();
         };
         controls.onSceneNav = (dir) => { sceneIdx = Math.max(0, Math.min(sources.length - 1, sceneIdx + dir)); };
         controls.onMuteToggle = () => { muted = !muted; };

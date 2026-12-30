@@ -174,6 +174,8 @@
                     <button type="button" class="dd-toggle" id="lightToggle">Studio</button>
                     <div class="dd-menu" id="lightMenu"></div>
                 </div>
+                <button type="button" class="btn" id="toggleVSM" title="Toggle Variance Shadow Maps (VSM) vs PCF">VSM</button>
+                <button type="button" class="btn on" id="toggleShadows" title="Toggle splat shadows (coarse mesh)">Shadows</button>
                 <button type="button" class="btn on" id="toggleRelight">Relight</button>
             </div>
             <div class="panel hide-sm">
@@ -201,19 +203,19 @@
 
     <script type="module">
     import {
-        buildApiSources,
         CubeRenderTarget,
         HDRLoader,
         LightProbeGenerator,
         loadGraciaPlayer,
         OrbitControls,
+        resolveSources,
         SplatsObject,
-        Stats,
         THREE,
         TransformControls,
         WebGPURenderer,
         XRInputReader,
     } from '@gracia/web-sdk/aio';
+    import Stats from 'https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/libs/stats.module.js';
 
     const $ = (id) => document.getElementById(id);
     const mk = (tag, cls, par) => {
@@ -252,6 +254,8 @@
     webgpuRenderer.setSize(innerWidth, innerHeight);
     webgpuRenderer.toneMapping = THREE.ACESFilmicToneMapping;
     webgpuRenderer.toneMappingExposure = 0.85;
+    webgpuRenderer.shadowMap.enabled = true;
+    webgpuRenderer.shadowMap.type = THREE.PCFShadowMap;
     webgpuRenderer.xr.enabled = true;
     webgpuRenderer.xr.setReferenceSpaceType('local-floor');
     webgpuRenderer.xr.setFramebufferScaleFactor(0.85);
@@ -279,10 +283,12 @@
     const loadedScenes = [];
     let selectedScene = null;
     let sceneCounter = 0;
+    let shadowsOn = true;
     const activeSplats = () => selectedScene?.obj ?? null;
 
     function createSplatsNode(src, label, offsetX = 0) {
         const obj = new SplatsObject(player);
+        obj.castShadow = shadowsOn;
         applySourceTransform(obj, src, offsetX);
         scene.add(obj);
         const entry = {
@@ -356,6 +362,18 @@
     scene.add(ambLight);
     const dirLight = new THREE.DirectionalLight(0xfff4e6, 2.1);
     dirLight.position.set(3.5, 6.5, 4.0);
+    dirLight.castShadow = true;
+    dirLight.shadow.mapSize.set(2048, 2048);
+    dirLight.shadow.camera.near = 0.5;
+    dirLight.shadow.camera.far = 20;
+    dirLight.shadow.camera.left = -4;
+    dirLight.shadow.camera.right = 4;
+    dirLight.shadow.camera.top = 4;
+    dirLight.shadow.camera.bottom = -4;
+    dirLight.shadow.bias = -0.0005;
+    dirLight.shadow.normalBias = 0.02;
+    dirLight.shadow.radius = 4;
+    dirLight.shadow.blurSamples = 8;
     scene.add(dirLight);
     const rimLight = new THREE.DirectionalLight(0x68b5ff, 0.85);
     rimLight.position.set(-4.0, 3.2, -3.5);
@@ -369,6 +387,7 @@
         new THREE.MeshStandardMaterial({ color: 0x202533, roughness: 0.72, metalness: 0.12 }),
     );
     floorDisc.rotation.x = -Math.PI / 2;
+    floorDisc.receiveShadow = true;
     stageGroup.add(floorDisc);
 
     const ringMesh = new THREE.Mesh(
@@ -383,6 +402,7 @@
     );
     ringMesh.rotation.x = -Math.PI / 2;
     ringMesh.position.y = 0.004;
+    ringMesh.receiveShadow = true;
     stageGroup.add(ringMesh);
 
     const propsGroup = new THREE.Group();
@@ -393,6 +413,8 @@
         new THREE.MeshStandardMaterial({ color: 0x2a3040, roughness: 0.22, metalness: 0.55 }),
     );
     pedestal.position.y = 0.0225;
+    pedestal.receiveShadow = true;
+    pedestal.castShadow = true;
     propsGroup.add(pedestal);
 
     const chromeSphere = new THREE.Mesh(
@@ -400,6 +422,8 @@
         new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.04, metalness: 1.0 }),
     );
     chromeSphere.position.set(0.68, 0.095, 0.42);
+    chromeSphere.castShadow = true;
+    chromeSphere.receiveShadow = true;
     propsGroup.add(chromeSphere);
 
     const matteSphere = new THREE.Mesh(
@@ -407,6 +431,8 @@
         new THREE.MeshStandardMaterial({ color: 0xe6e8f0, roughness: 0.92, metalness: 0.0 }),
     );
     matteSphere.position.set(-0.68, 0.095, 0.42);
+    matteSphere.castShadow = true;
+    matteSphere.receiveShadow = true;
     propsGroup.add(matteSphere);
 
     const torusKnot = new THREE.Mesh(
@@ -414,6 +440,7 @@
         new THREE.MeshStandardMaterial({ color: 0xe87b54, roughness: 0.28, metalness: 0.65 }),
     );
     torusKnot.position.set(0.56, 0.16, -0.52);
+    torusKnot.castShadow = true;
     propsGroup.add(torusKnot);
 
     const pillar = new THREE.Mesh(
@@ -422,6 +449,8 @@
     );
     pillar.position.set(-0.56, 0.12, -0.52);
     pillar.rotation.y = Math.PI / 6;
+    pillar.castShadow = true;
+    pillar.receiveShadow = true;
     propsGroup.add(pillar);
 
     /* ── 3. Transform Gizmo ─────────────────────────────── */
@@ -575,7 +604,7 @@
         const lightDir = !p?.hdri
             ? _lightDir.subVectors(dirLight.target.position, dirLight.position).normalize()
             : null;
-        player.setEnvLighting(Player.envCoefsFromSH(probe.sh.toArray(), lightDir), 1.0);
+        player.setEnvLighting(Player.envCoefsFromSH(probe.sh.toArray(), lightDir));
     }
 
     let activeRenderer = webgpuRenderer;
@@ -649,7 +678,7 @@
                 const raw = (await (await fetch('/api/sources')).json()).sources ?? [];
                 const resolved = [];
                 for (const src of raw) {
-                    if (src.items?.length) resolved.push(...(await buildApiSources(src.items, src.baseUrl ?? STREAMING_BASE)));
+                    if (src.items?.length) resolved.push(...(await resolveSources(src.items, { streamingBaseUrl: src.baseUrl ?? STREAMING_BASE })));
                     else resolved.push(src);
                 }
                 return resolved;
@@ -661,7 +690,7 @@
                     token: DEMO_TOKEN,
                     label: d.label,
                 }));
-                return items.length ? buildApiSources(items, STREAMING_BASE) : [];
+                return items.length ? resolveSources(items, { streamingBaseUrl: STREAMING_BASE }) : [];
             })(),
         ]);
 
@@ -737,7 +766,7 @@
             }
             entry.obj.add(envObj);
             entry.staticObj = envObj;
-            await envObj.load({ file: new File([buf], 'env.sog'), type: 'static' });
+            await envObj.load({ file: new File([buf], 'env.sog'), format: 'sog' });
             if (!isCurrent()) return;
         }
         await entry.obj.load(src, { play: true });
@@ -1659,6 +1688,8 @@
         r.setSize(innerWidth, innerHeight);
         r.toneMapping = THREE.ACESFilmicToneMapping;
         r.toneMappingExposure = webgpuRenderer.toneMappingExposure;
+        r.shadowMap.enabled = true;
+        r.shadowMap.type = THREE.PCFShadowMap;
         r.xr.enabled = true;
         r.xr.setReferenceSpaceType('local-floor');
         webglFallbackRenderer = r;
@@ -1730,14 +1761,14 @@
                 stageGroup.visible = savedArState.stage;
                 savedArState = null;
             }
-            if (activeRenderer !== webgpuRenderer || player.path !== 'pure') {
+            if (activeRenderer !== webgpuRenderer || player.renderer !== 'webgpu') {
                 if (activeRenderer !== webgpuRenderer) {
                     activeRenderer.setAnimationLoop(null);
                     activeRenderer.domElement.remove();
                     activeRenderer = webgpuRenderer;
                 }
                 webgpuRenderer.domElement.style.display = '';
-                if (player.path !== 'pure') player.usePath('pure');
+                if (player.renderer !== 'webgpu') player.setRenderer('webgpu');
                 webgpuRenderer.setAnimationLoop(renderLoop);
             }
             webgpuRenderer.setClearColor(0x000000, 1);
@@ -1771,7 +1802,7 @@
                 const glRenderer = ensureWebGLFallbackRenderer();
                 const gl = glRenderer.getContext();
                 await gl.makeXRCompatible?.().catch(() => {});
-                player.usePath('hybrid', { gl });
+                player.setRenderer('webgl', { gl });
                 webgpuRenderer.setAnimationLoop(null);
                 webgpuRenderer.domElement.style.display = 'none';
                 document.body.prepend(glRenderer.domElement);
@@ -1864,6 +1895,24 @@
         wireDropdown('lightDD', 'lightToggle', 'lightMenu', (item) => {
             void applyLightPreset(item.dataset.val);
         });
+
+        $('toggleVSM').onclick = () => {
+            const useVSM = activeRenderer.shadowMap.type !== THREE.VSMShadowMap;
+            const nextType = useVSM ? THREE.VSMShadowMap : THREE.PCFShadowMap;
+            webgpuRenderer.shadowMap.type = nextType;
+            if (webglFallbackRenderer) webglFallbackRenderer.shadowMap.type = nextType;
+            dirLight.shadow.radius = useVSM ? 2 : 4;
+            dirLight.shadow.blurSamples = useVSM ? 6 : 8;
+            dirLight.shadow.needsUpdate = true;
+            scene.traverse((o) => { if (o.material) o.material.needsUpdate = true; });
+            $('toggleVSM').classList.toggle('on', useVSM);
+        };
+
+        $('toggleShadows').onclick = () => {
+            shadowsOn = !shadowsOn;
+            $('toggleShadows').classList.toggle('on', shadowsOn);
+            for (const entry of loadedScenes) entry.obj.castShadow = shadowsOn;
+        };
 
         $('toggleRelight').onclick = () => {
             relightOn = !relightOn;

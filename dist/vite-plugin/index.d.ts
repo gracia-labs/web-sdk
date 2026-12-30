@@ -6,15 +6,15 @@ interface GraciaArtifact {
     size: number;
 }
 interface GraciaManifest {
-    aio: GraciaArtifact;
     core: GraciaArtifact;
+    aio: GraciaArtifact;
     wasm: GraciaArtifact;
 }
 interface GraciaPluginOptions {
     /** Defaults to `gracia-manifest.json` in `distPath`. */
     manifest?: GraciaManifest;
-    /** Which SDK bundle the app imports: `@gracia/web-sdk/core` or `@gracia/web-sdk/aio`. */
-    bundle: "core" | "aio";
+    /** Which SDK bundle the app imports: `"core"` (default, `@gracia/web-sdk`) or `"aio"`. */
+    bundle?: "core" | "aio";
     /** Local directory containing hashed artifacts. */
     distPath?: string;
     /** Production asset origin. Defaults to Vite `base`. */
@@ -25,11 +25,11 @@ interface GraciaPluginOptions {
     wasmDevUrl?: string;
     /** Override production WASM URL. Defaults to `<baseUrl>/<assetsDir>/<manifest.wasm.filename>`. */
     wasmBuildUrl?: string;
-    /** Dedupe shared deps when using React/Three alongside the SDK. */
+    /** Dedupe shared peers when using React/Three/R3F alongside the SDK. */
     dedupe?: boolean | string[];
     /**
      * Streaming API base injected as `__GRACIA_STREAMING_BASE_URL__` for
-     * `GraciaReactPlayer` when resolving `streaming` items.
+     * `<GraciaPlayer />` when resolving `{ streamingId, token }` items in `sources`.
      */
     streamingBaseUrl?: string;
 }
@@ -39,6 +39,6 @@ declare global {
     /** Injected by `graciaPlugin` when `streamingBaseUrl` is set. */
     const __GRACIA_STREAMING_BASE_URL__: string | undefined;
 }
-declare function graciaPlugin(opts: GraciaPluginOptions): Plugin[];
+declare function graciaPlugin(opts?: GraciaPluginOptions): Plugin[];
 
 export { type GraciaArtifact, type GraciaManifest, type GraciaPluginOptions, graciaPlugin };

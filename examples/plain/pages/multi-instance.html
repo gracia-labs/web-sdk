@@ -91,10 +91,20 @@ const fileInput = document.getElementById('fileInput');
 let fileTarget = null;
 const fileSource = (file) => {
     const lower = file.name.toLowerCase();
-    return lower.endsWith('.sog')
-        ? { file, type: 'static' }
-        : { file, ...(lower.endsWith('.grv') && { type: 'grv' }) };
+    return {
+        file,
+        format: lower.endsWith('.sog') ? 'sog' : lower.endsWith('.grv') ? 'grv' : 'mint',
+    };
 };
+
+function openOnPlayer(player, src) {
+    const name = (src.file?.name ?? src.url ?? '').split(/[?#]/)[0].toLowerCase();
+    const fmt = src.format ?? (name.endsWith('.sog') ? 'sog' : name.endsWith('.grv') ? 'grv' : 'mint');
+    if (fmt === 'sog') return src.file ? player.openSogFile(src.file, src) : player.openSogUrl(src.url, src);
+    if (fmt === 'grv') return src.file ? player.openGrvFile(src.file, src) : player.openGrvStream(src.url, src);
+    if (src.file) return player.openMintFile(src.file, src);
+    return src.token ? player.openMintApi(src.url, src.token, src) : player.openMintStream(src.url, src);
+}
 
 async function createPane(el, src, initialYaw) {
     const canvas = el.querySelector('canvas');
@@ -105,7 +115,7 @@ async function createPane(el, src, initialYaw) {
 
     const player = await Player.create({ device, format });
     player.camera.attach(canvas);
-    await player.add(src);
+    await openOnPlayer(player, src);
     player.play();
 
     let yawApplied = false;
@@ -125,7 +135,7 @@ async function createPane(el, src, initialYaw) {
     const camBtns = [...el.querySelectorAll('[data-cam]')];
     for (const btn of camBtns) {
         btn.onclick = () => {
-            player.camera.setMode(btn.dataset.cam);
+            player.camera.configure({ mode: btn.dataset.cam });
             for (const b of camBtns) b.setAttribute('aria-pressed', String(b.dataset.cam === player.camera.mode));
         };
     }
@@ -135,7 +145,7 @@ async function createPane(el, src, initialYaw) {
     async function open(nextSrc) {
         yawApplied = true;
         player.clear();
-        await player.add(nextSrc);
+        await openOnPlayer(player, nextSrc);
         player.play();
         playBtn.textContent = 'Pause';
     }
@@ -144,11 +154,11 @@ async function createPane(el, src, initialYaw) {
         tick(now, dt) {
             player.camera.update(dt);
             if (!canvas.width || !canvas.height) return;
-            player.frame({ now, width: canvas.width, height: canvas.height, color: surface.getCurrentTexture() });
+            player.renderFrame({ now, width: canvas.width, height: canvas.height, target: surface.getCurrentTexture() });
             if (!yawApplied && player.camera.framed) {
                 yawApplied = true;
                 if (initialYaw) {
-                    player.camera.addRotation((initialYaw / 2.5) * player.camera.viewHeight, 0);
+                    player.camera.input({ rotate: [(initialYaw / 2.5) * player.camera.viewHeight, 0] });
                     player.camera.update(1);
                 }
             }

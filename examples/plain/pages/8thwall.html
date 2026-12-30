@@ -220,11 +220,11 @@
 
     <script type="module">
     import {
-        buildApiSources,
         ENV_PRESETS,
         ExternalAudio,
         envCoefsFromPreset,
         loadGraciaPlayer,
+        resolveSources,
         SplatsObject,
         THREE,
     } from '@gracia/web-sdk/aio';
@@ -365,28 +365,17 @@
                 const raw = (await (await fetch('/api/sources')).json()).sources ?? [];
                 const resolved = [];
                 for (const src of raw) {
-                    if (src.items?.length) resolved.push(...await buildApiSources(src.items, src.baseUrl));
+                    if (src.items?.length) resolved.push(...await resolveSources(src.items, { streamingBaseUrl: src.baseUrl }));
                     else resolved.push(src);
                 }
                 return resolved;
             })(),
             (async () => {
                 const demos = await (await fetch(DEMO_URL)).json();
-                return Promise.all(demos.map(async (d) => {
-                    const res = await fetch(`${STREAMING_BASE}/${d.streamingId}`, {
-                        headers: { 'X-VIEW-TOKEN': DEMO_TOKEN },
-                    });
-                    const { metadata, audioFileLink } = res.ok ? await res.json() : {};
-                    return {
-                        id: d.streamingId,
-                        label: d.label ?? metadata?.name ?? d.streamingId,
-                        url: `${STREAMING_BASE}/${d.streamingId}/`,
-                        token: DEMO_TOKEN,
-                        displayName: metadata?.name ?? undefined,
-                        audio: (audioFileLink && metadata?.withAudio !== false) ? audioFileLink : undefined,
-                        initialTransform: metadata?.initialSpawn ?? null,
-                    };
-                }));
+                return resolveSources(
+                    demos.map((d) => ({ streamingId: d.streamingId, token: DEMO_TOKEN, label: d.label })),
+                    { streamingBaseUrl: STREAMING_BASE },
+                );
             })(),
         ]);
 
@@ -430,15 +419,21 @@
             needsFloorAlign = true;
         }
 
-        await p.add(src);
+        const name = (src.file?.name ?? src.url ?? '').split(/[?#]/)[0].toLowerCase();
+        const fmt = src.format ?? (name.endsWith('.sog') ? 'sog' : name.endsWith('.grv') ? 'grv' : 'mint');
+        if (fmt === 'sog') await (src.file ? p.openSogFile(src.file, src) : p.openSogUrl(src.url, src));
+        else if (fmt === 'grv') src.file ? p.openGrvFile(src.file, src) : p.openGrvStream(src.url, src);
+        else if (src.file) p.openMintFile(src.file, src);
+        else if (src.token) p.openMintApi(src.url, src.token, src);
+        else p.openMintStream(src.url, src);
         p.play();
-        if (src.audio) void audio?.load(src.audio);
+        if (src.audioUrl) void audio?.load(src.audioUrl);
         applyLighting();
     }
 
     function alignSplatsToFloor() {
         if (!needsFloorAlign || !splats?.player.isReady) return;
-        const box = splats.player.box();
+        const box = splats.player.bounds();
         if (!box) return;
         needsFloorAlign = false;
 
@@ -462,7 +457,7 @@
         if (!splats) return;
         const preset = ENV_PRESETS[lightPreset];
         if (!preset) splats.player.clearEnvLighting();
-        else splats.player.setEnvLighting(envCoefsFromPreset(preset), 1.0);
+        else splats.player.setEnvLighting(envCoefsFromPreset(preset));
     }
 
     function applyShadow() {
@@ -524,10 +519,10 @@
             audio?.enable();
             const lower = f.name.toLowerCase();
             const src = lower.endsWith('.grv')
-                ? { type: 'grv', file: f }
+                ? { format: 'grv', file: f }
                 : lower.endsWith('.sog')
-                    ? { type: 'static', file: f }
-                    : { file: f };
+                    ? { format: 'sog', file: f }
+                    : { format: 'mint', file: f };
             void openSource(src);
         };
 
@@ -793,12 +788,12 @@
 
             try {
                 const [Player, device] = await Promise.all([playerClassPromise, devicePromise]);
-                const player = await Player.create({ device, gl, path: 'hybrid' });
+                const player = await Player.create({ device, gl, renderer: 'webgl' });
                 audio = new ExternalAudio().attach(player);
                 splats = new SplatsObject(player);
                 splats.enableMesh = shadowOn;
 
-                // Wrap onBeforeRender to time Gracia hybrid preprocess+readback+draw directly.
+                // Wrap onBeforeRender to time Gracia WebGL preprocess+readback+draw directly.
                 const origRender = splats.onBeforeRender;
                 splats.onBeforeRender = (ren, scn, cam, ...rest) => {
                     const t0 = performance.now();
@@ -864,17 +859,17 @@
         if (directUrl) {
             const lower = directUrl.toLowerCase();
             return lower.endsWith('.grv')
-                ? { id: 'url', label: directUrl.split('/').pop(), type: 'grv', url: directUrl }
+                ? { id: 'url', label: directUrl.split('/').pop(), format: 'grv', url: directUrl }
                 : lower.endsWith('.sog')
-                    ? { id: 'url', label: directUrl.split('/').pop(), type: 'static', url: directUrl }
-                    : { id: 'url', label: directUrl.split('/').pop(), url: directUrl };
+                    ? { id: 'url', label: directUrl.split('/').pop(), format: 'sog', url: directUrl }
+                    : { id: 'url', label: directUrl.split('/').pop(), format: 'mint', url: directUrl };
         }
         const preferred = params.get('id');
         if (preferred) {
             const found = sources.find((s) => s.id === preferred);
             if (found) return found;
         }
-        return sources.find((s) => s.type === 'grv') ?? sources[0] ?? null;
+        return sources.find((s) => s.format === 'grv') ?? sources[0] ?? null;
     }
 
     function showGateError(msg) {

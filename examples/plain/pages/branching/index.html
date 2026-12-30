@@ -16,7 +16,7 @@
 <body>
     <div id="player"></div>
     <script type="module">
-        import { mountGraciaPlayer } from '@gracia/web-sdk/aio';
+        import { mountGraciaPlayer, SceneManipulator, THREE, XROverlay } from '@gracia/web-sdk/aio';
 
         // Demo-market scenes, opened by streamingId and view token — what a client passes.
         const token = 'eyJhbGciOiJIUzI1NiJ9.eyJpYXQiOjE3NzMyMjg4OTcsImV4cCI6MTg5NDM2MTY0MH0.U9kEeoph8JFV9zZ9ht7F7NAFpaLRIKRuMyFAYR9xqsw';
@@ -27,7 +27,7 @@
         const params = new URLSearchParams(location.search);
 
         // One intro, a fork into two branches, and a two-scene branch. A scene's id is its position, from 0.
-        const streaming = [
+        const sources = [
             { streamingId: SINGER, token, label: 'Singer', nextSceneOrders: [1, 2], modalTitle: 'Where do we go?' },
             { streamingId: DOCTOR, token, label: 'Doctor', scenarioName: 'See the doctor', nextSceneOrders: [] },
             { streamingId: CYCLING, token, label: 'Cycling', scenarioName: 'Go cycling' },
@@ -37,11 +37,11 @@
         if (params.has('many')) {
             const main = Number(params.get('many')) || 24;
             const ids = [SINGER, DOCTOR, CYCLING, JUGGLER];
-            streaming.length = 0;
+            sources.length = 0;
             for (let i = 0; i < main; i++) {
                 const side = main + Math.floor(i / 6);
                 const forks = i % 6 === 5 && i < main - 1;
-                streaming.push({
+                sources.push({
                     sceneOrder: i,
                     streamingId: ids[i % ids.length],
                     token,
@@ -51,7 +51,7 @@
                     ...(forks && { modalTitle: `Fork ${Math.floor(i / 6) + 1}: carry on?` }),
                 });
                 if (forks) {
-                    streaming.push({
+                    sources.push({
                         sceneOrder: side,
                         streamingId: JUGGLER,
                         token,
@@ -62,18 +62,22 @@
                 }
             }
         }
-        if (params.has('bad')) streaming[2].nextSceneOrders = [9];
-        if (params.has('linear')) for (const scene of streaming) delete scene.nextSceneOrders;
+        if (params.has('bad')) sources[2].nextSceneOrders = [9];
+        if (params.has('linear')) for (const scene of sources) delete scene.nextSceneOrders;
 
         // `?start`: the pack opens on a question between two openings.
         const scenario = params.has('start')
             ? { roots: [0, 2], defaultRoot: 0, modalTitle: 'Whose story?' }
             : undefined;
 
+        const plugins = [new SceneManipulator()];
+        try { plugins.push(new XROverlay(THREE)); } catch {}
+
         window.events = [];
         window.graciaPlayer = mountGraciaPlayer(document.getElementById('player'), {
-            streaming,
+            sources,
             scenario,
+            plugins,
             sceneSelector: 'menu',
             cameraControls: true,
             eventLogger: {

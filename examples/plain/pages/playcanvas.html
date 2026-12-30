@@ -156,7 +156,7 @@
     import * as pc from 'playcanvas';
     import { ShadowCatcher } from 'shadow-catcher';
     import { CameraControls } from 'camera-controls';
-    import { buildApiSources, ExternalAudio, GraciaSplats, loadGraciaPlayer } from '@gracia/web-sdk/aio';
+    import { ExternalAudio, GraciaSplats, loadGraciaPlayer, resolveSources } from '@gracia/web-sdk/aio';
 
     const Player = await loadGraciaPlayer();
 
@@ -374,7 +374,7 @@
     function applyRelight(preset) {
         if (!splats) return;
         if (!preset?.sh12) { splats.player.clearEnvLighting(); return; }
-        splats.player.setEnvLighting(new Float32Array(preset.sh12), ENV_RELIGHT_POWER);
+        splats.player.setEnvLighting({ coeffs: preset.sh12, strength: ENV_RELIGHT_POWER });
     }
 
     function applySkySettings(preset) {
@@ -459,7 +459,7 @@
     async function initGracia() {
         if (!navigator.gpu) throw new Error('WebGPU not available');
         const device = await Player.requestDevice();
-        const player = await Player.create({ device, gl: app.graphicsDevice.gl, path: 'hybrid' });
+        const player = await Player.create({ device, gl: app.graphicsDevice.gl, renderer: 'webgl' });
         audio = new ExternalAudio({ panner: { refDistance: SPLAT_SCALE, maxDistance: SPLAT_SCALE * 100 } }).attach(player);
         splats = new GraciaSplats(player, app, camera);
         const splatEntity = new pc.Entity('splats');
@@ -502,7 +502,7 @@
                         url: `${STREAMING_BASE}/${d.streamingId}/`,
                         token: DEMO_TOKEN,
                         displayName: metadata?.name ?? undefined,
-                        audio: (audioFileLink && metadata?.withAudio !== false) ? audioFileLink : undefined,
+                        audioUrl: (audioFileLink && metadata?.withAudio !== false) ? audioFileLink : undefined,
                         initialTransform: metadata?.initialSpawn ?? null,
                         locked: false,
                         resetPositionOnStart: true,
@@ -514,7 +514,7 @@
                 const raw = (await (await fetch('/api/sources')).json()).sources ?? [];
                 const resolved = [];
                 for (const src of raw)
-                    if (src.items?.length) resolved.push(...await buildApiSources(src.items, src.baseUrl));
+                    if (src.items?.length) resolved.push(...await resolveSources(src.items, { streamingBaseUrl: src.baseUrl }));
                     else resolved.push(src);
                 return resolved;
             })(),
@@ -556,10 +556,16 @@
             e.setLocalScale(1, 1, 1);
         }
 
-        await p.add(src);
+        const name = (src.file?.name ?? src.url ?? '').split(/[?#]/)[0].toLowerCase();
+        const fmt = src.format ?? (name.endsWith('.sog') ? 'sog' : name.endsWith('.grv') ? 'grv' : 'mint');
+        if (fmt === 'sog') await (src.file ? p.openSogFile(src.file, src) : p.openSogUrl(src.url, src));
+        else if (fmt === 'grv') src.file ? p.openGrvFile(src.file, src) : p.openGrvStream(src.url, src);
+        else if (src.file) p.openMintFile(src.file, src);
+        else if (src.token) p.openMintApi(src.url, src.token, src);
+        else p.openMintStream(src.url, src);
         if (!noAutoPlay) {
             p.play();
-            if (src.audio) void audio?.load(src.audio);
+            if (src.audioUrl) void audio?.load(src.audioUrl);
         }
     }
 
@@ -586,7 +592,7 @@
                 const handle = handles[0];
                 tog.textContent = handle.name;
                 for (const i of menu.querySelectorAll('.dd-item')) i.classList.remove('active');
-                openSource({ localFile: handle, ...(handle.name.toLowerCase().endsWith('.grv') && { type: 'grv' }) });
+                openSource({ file: handle, ...(handle.name.toLowerCase().endsWith('.grv') && { format: 'grv' }) });
             } else {
                 $('fileInput').click();
             }
@@ -596,7 +602,7 @@
             e.target.value = '';
             tog.textContent = f.name;
             for (const i of menu.querySelectorAll('.dd-item')) i.classList.remove('active');
-            openSource({ file: f, ...(f.name.toLowerCase().endsWith('.grv') && { type: 'grv' }) });
+            openSource({ file: f, ...(f.name.toLowerCase().endsWith('.grv') && { format: 'grv' }) });
         };
     }
 
@@ -668,7 +674,7 @@
                     const p = splats.player;
                     audio?.enable();
                     if (!p.clock.playing) p.play();
-                    if (defaultSrc.audio) void audio?.load(defaultSrc.audio);
+                    if (defaultSrc.audioUrl) void audio?.load(defaultSrc.audioUrl);
                 }, { once: true });
             }
         } catch (e) { console.error(e); }

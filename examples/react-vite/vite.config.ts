@@ -12,19 +12,7 @@ export default defineConfig({
         react(),
         mkcert(),
         ...graciaPlugin({
-            bundle: "core",
-            // The SDK bundle is loaded from ../../dist, outside this package, so Vite
-            // resolves its bare imports from there instead of from the app. Dedupe
-            // pins every peer the core bundle imports to this app's node_modules.
-            dedupe: [
-                "react",
-                "react-dom",
-                "three",
-                "@react-three/fiber",
-                "@react-three/uikit",
-                "@pmndrs/pointer-events",
-                "@preact/signals-core",
-            ],
+            dedupe: true,
             distPath: sdkDist,
             streamingBaseUrl: "/api/market/api/v1/streaming/content",
         }),

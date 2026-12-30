@@ -65,7 +65,7 @@
             text-shadow: 0 1px 4px rgba(0,0,0,.75);
             white-space: nowrap;
         }
-        .backend-switch-wrap[data-active="hw"] .backend-note {
+        .backend-switch-wrap[data-active="webgl"] .backend-note {
             color: rgba(233,242,255,.82);
         }
         .backend-switch button {
@@ -213,11 +213,11 @@
 </head>
 <body>
     <div id="player"></div>
-    <div id="backendSwitch" class="backend-switch-wrap" data-active="pw">
+    <div id="backendSwitch" class="backend-switch-wrap" data-active="webgpu">
         <div class="backend-bar">
             <div class="backend-switch" role="group" aria-label="Renderer backend">
-                <button type="button" data-backend="pw" aria-pressed="true">WebGPU</button>
-                <button type="button" data-backend="hw" aria-pressed="false" title="WebGL supports up to 512k splats">WebGL</button>
+                <button type="button" data-backend="webgpu" aria-pressed="true">WebGPU</button>
+                <button type="button" data-backend="webgl" aria-pressed="false" title="WebGL supports up to 512k splats">WebGL</button>
             </div>
             <button id="capBtn" class="cap-btn" type="button" aria-label="Settings" aria-expanded="false" aria-controls="capMenu" title="Settings">
                 <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -232,7 +232,7 @@
     <div id="status" class="page-status" hidden></div>
 
     <script type="module">
-        import { buildApiSources, mountGraciaPlayer } from '@gracia/web-sdk/aio';
+        import { mountGraciaPlayer, resolveSources, SceneManipulator, THREE, XROverlay } from '@gracia/web-sdk/aio';
 
         const STREAMING_BASE = '/api/market/api/v1/streaming/content';
         const DEMO_DOMAIN = '__DEMO_DOMAIN__';
@@ -246,11 +246,21 @@
         const capBtn = document.getElementById('capBtn');
         const capMenu = document.getElementById('capMenu');
         const params = new URLSearchParams(location.search);
-        const initialBackend = params.get('backend') === 'webgl' || params.get('mode') === 'hw' ? 'hw' : 'pw';
+        const initialRenderer = params.get('renderer') === 'webgl' ? 'webgl' : 'webgpu';
         const initialScene = params.has('scene') ? Number(params.get('scene')) : -1;
         let currentSceneIndex = 0;
-        let activeMode = 'pw';
+        let activeRenderer = initialRenderer;
+        let activeXR = 'none';
         let firstReady = false;
+        const xrPlugins = (() => {
+            const list = [new SceneManipulator()];
+            try {
+                const ov = new XROverlay(THREE);
+                ov.bannerText = 'EARLY BETA';
+                list.push(ov);
+            } catch {}
+            return list;
+        })();
 
         const capState = window.__graciaCaps;
         const capControls = new Map();
@@ -269,12 +279,10 @@
             }
             if (capState.scale == null) next.searchParams.delete('scale');
             else next.searchParams.set('scale', capState.scale.toFixed(2));
-            if (activeMode === 'hw') {
-                next.searchParams.set('backend', 'webgl');
-                next.searchParams.delete('mode');
+            if (activeRenderer === 'webgl') {
+                next.searchParams.set('renderer', 'webgl');
             } else {
-                next.searchParams.delete('backend');
-                next.searchParams.delete('mode');
+                next.searchParams.delete('renderer');
             }
             if (currentSceneIndex > 0) next.searchParams.set('scene', String(currentSceneIndex));
             else next.searchParams.delete('scene');
@@ -396,7 +404,7 @@
             const ev = {
                 domain: location.hostname,
                 url: location.href,
-                session_type: activeMode === 'vr' || activeMode === 'ar' ? 'vr' : '2d',
+                session_type: activeXR !== 'none' ? 'vr' : '2d',
                 content_name: currentSource?.displayName || currentSource?.label,
                 content_id: currentSource?.id,
                 ...props,
@@ -432,46 +440,45 @@
             });
         };
 
-        const syncBackendUI = (mode) => {
-            const isXR = mode === 'vr' || mode === 'ar';
+        const syncBackendUI = () => {
+            const isXR = activeXR !== 'none';
             backendSwitch.hidden = isXR;
             if (isXR) {
                 setCapMenuOpen(false);
                 return;
             }
-            backendSwitch.dataset.active = mode;
+            backendSwitch.dataset.active = activeRenderer;
             for (const btn of backendSwitch.querySelectorAll('button[data-backend]')) {
-                btn.setAttribute('aria-pressed', String(btn.dataset.backend === mode));
+                btn.setAttribute('aria-pressed', String(btn.dataset.backend === activeRenderer));
             }
         };
-
-        const syncMode = (mode) => {
-            if (!mode || mode === activeMode) return;
-            if ((mode === 'vr' || mode === 'ar') && (activeMode === 'pw' || activeMode === 'hw')) {
-                track('player_streaming_launch_in_vr_clicked');
-            }
-            activeMode = mode;
-            syncBackendUI(mode);
-        };
+        syncBackendUI();
 
         const baseProps = () => ({
             sources: loadedSources,
             localFiles: localFilesEnabled,
-            moduleUrl: '@gracia/web-sdk/wasm',
+            wasmUrl: '@gracia/web-sdk/wasm',
+            renderer: initialRenderer,
+            plugins: xrPlugins,
             sceneSelector: 'menu',
             controls: true,
             cameraControls: cameraControlsEnabled,
             xrScale: capState?.scale ?? undefined,
             style: { borderRadius: 0 },
             onReady: () => {
-                if (!firstReady) {
-                    sessionStartTime = Date.now();
-                    if (initialBackend === 'hw') void player.player?.setMode('hw');
-                }
+                if (!firstReady) sessionStartTime = Date.now();
                 firstReady = true;
                 track('streaming_launch_success', { source: 'vega' });
             },
-            onModeChange: (mode) => syncMode(mode),
+            onRendererChange: (renderer) => {
+                activeRenderer = renderer;
+                syncBackendUI();
+            },
+            onXRChange: (xr, prev) => {
+                if (xr !== 'none' && prev === 'none') track('player_streaming_launch_in_vr_clicked');
+                activeXR = xr;
+                syncBackendUI();
+            },
             onSceneChange: (source, index) => {
                 currentSource = source;
                 currentSceneIndex = index;
@@ -480,7 +487,6 @@
             },
             eventLogger: {
                 event: (name, data) => {
-                    if (data?.mode) syncMode(data.mode);
                     const fn = EVT_MAP[name];
                     if (fn) track(fn(data));
                 },
@@ -494,8 +500,11 @@
         backendSwitch.addEventListener('click', (event) => {
             const btn = event.target.closest('button[data-backend]');
             if (!btn) return;
-            const target = btn.dataset.backend;
-            void player.player?.setMode(target).catch((err) => showStatus(formatError(err), 'error'));
+            try {
+                player.player?.setRenderer(btn.dataset.backend);
+            } catch (err) {
+                showStatus(formatError(err), 'error');
+            }
         });
 
         const isTextInputTarget = (target) => {
@@ -539,13 +548,13 @@
                     if (!hasRawMetadata) throw new Error(`demo item "${demo.label}" has no rawMetadata or streamingId`);
                     return meta;
                 }
-                const [source] = await buildApiSources([{
+                const [source] = await resolveSources([{
                     streamingId: demo.streamingId,
                     token: DEMO_TOKEN,
                     label: demo.label,
                     settings: { resetPositionOnStart: true },
                     rawMetadata: meta,
-                }], STREAMING_BASE);
+                }], { streamingBaseUrl: STREAMING_BASE });
                 return source;
             }));
 
@@ -564,7 +573,7 @@
             const resolved = [];
             for (const src of raw) {
                 if (src.items?.length) {
-                    resolved.push(...await buildApiSources(src.items, src.baseUrl ?? STREAMING_BASE));
+                    resolved.push(...await resolveSources(src.items, { streamingBaseUrl: src.baseUrl ?? STREAMING_BASE }));
                 } else {
                     resolved.push(src);
                 }

@@ -6,7 +6,8 @@
     <title>Gracia React</title>
     <script type="importmap">{ "imports": {
         "@gracia/web-sdk/aio": "/dist/GraciaAIO.__SDK_HASH__.js",
-        "@gracia/web-sdk/wasm": "/dist/GraciaWebPlayer.__WASM_HASH__.js"
+        "@gracia/web-sdk/wasm": "/dist/GraciaWebPlayer.__WASM_HASH__.js",
+        "htm": "https://cdn.jsdelivr.net/npm/htm@3.1.1/dist/htm.module.js"
     } }</script>
     <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
@@ -71,7 +72,8 @@
 <body>
     <div id="root"></div>
     <script type="module">
-    import { buildApiSources, htm, React, ReactDOM, useGraciaPlayer, useGraciaPlaylist } from '@gracia/web-sdk/aio';
+    import htm from 'htm';
+    import { React, ReactDOM, resolveSources, SceneManipulator, THREE, useGraciaPlayer, useGraciaPlaylist, usePlaybackTime, XROverlay } from '@gracia/web-sdk/aio';
 
     const { useState, useEffect, useRef, useCallback } = React;
     const html = htm.bind(React.createElement);
@@ -145,8 +147,8 @@
                 } catch { return; }
                 const handle = handles[0];
                 const lower = handle.name.toLowerCase();
-                if (lower.endsWith('.sog')) onOpen({ file: await handle.getFile(), type: 'static' });
-                else onOpen({ localFile: handle, ...(lower.endsWith('.grv') && { type: 'grv' }) });
+                if (lower.endsWith('.sog')) onOpen({ file: await handle.getFile(), format: 'sog' });
+                else onOpen({ file: handle, ...(lower.endsWith('.grv') && { format: 'grv' }) });
             } else {
                 inputRef.current?.click();
             }
@@ -156,17 +158,33 @@
             e.target.value = '';
             const lower = f.name.toLowerCase();
             onOpen(lower.endsWith('.sog')
-                ? { file: f, type: 'static' }
-                : { file: f, ...(lower.endsWith('.grv') && { type: 'grv' }) });
+                ? { file: f, format: 'sog' }
+                : { file: f, ...(lower.endsWith('.grv') && { format: 'grv' }) });
         }, [onOpen]);
         return html`<button class="btn" onClick=${onClick}>Open file\u2026</button>
             <input ref=${inputRef} type="file" accept=".mint,.grv,.sog" style=${{ display: 'none' }} onChange=${onFile} />`;
     }
 
+    function PlaybackControls({ playback, playIcon, muteIcon }) {
+        const currentTime = usePlaybackTime(playback);
+        return html`
+            <div class="vb">
+                <button class="vb-btn" onClick=${() => playback.togglePlay()}>${playIcon}</button>
+                <${SeekBar} progress=${playback.duration > 0 ? (currentTime / playback.duration) * 100 : 0} duration=${playback.duration} onSeek=${t => playback.seek(t)} />
+                <span class="vb-time">${fmt(currentTime)} / ${fmt(playback.duration)}</span>
+                <button class="vb-btn" onClick=${() => playback.toggleMute()}>${muteIcon}</button>
+            </div>`;
+    }
+
     function TestApp() {
         const containerRef = useRef(null);
-        const gracia = useGraciaPlayer({ containerRef, moduleUrl: '@gracia/web-sdk/wasm' });
-        const playlist = useGraciaPlaylist(gracia);
+        const pluginsRef = useRef(null);
+        if (!pluginsRef.current) {
+            pluginsRef.current = [new SceneManipulator()];
+            try { pluginsRef.current.push(new XROverlay(THREE)); } catch {}
+        }
+        const gracia = useGraciaPlayer({ containerRef, wasmUrl: '@gracia/web-sdk/wasm', plugins: pluginsRef.current });
+        const playlist = useGraciaPlaylist(gracia, { overlay: pluginsRef.current[1] ?? null });
 
         useEffect(() => {
             if (!gracia.isInitialized) return;
@@ -175,30 +193,17 @@
                     const results = await Promise.allSettled([
                         (async () => {
                             const demos = await (await fetch(DEMO_URL)).json();
-                            return Promise.all(demos.map(async (d) => {
-                                const res = await fetch(`${STREAMING_BASE}/${d.streamingId}`, {
-                                    headers: { 'X-VIEW-TOKEN': DEMO_TOKEN },
-                                });
-                                const { metadata, audioFileLink } = res.ok ? await res.json() : {};
-                                return {
-                                    id: d.streamingId,
-                                    label: d.label ?? metadata?.name ?? d.streamingId,
-                                    url: `${STREAMING_BASE}/${d.streamingId}/`,
-                                    token: DEMO_TOKEN,
-                                    displayName: metadata?.name ?? undefined,
-                                    audio: (audioFileLink && metadata?.withAudio !== false) ? audioFileLink : undefined,
-                                    initialTransform: metadata?.initialSpawn ?? null,
-                                    locked: false,
-                                    resetPositionOnStart: true,
-                                    autoSwitchToNext: false,
-                                };
-                            }));
+                            const built = await resolveSources(
+                                demos.map((d) => ({ streamingId: d.streamingId, token: DEMO_TOKEN, label: d.label, settings: { resetPositionOnStart: true } })),
+                                { streamingBaseUrl: STREAMING_BASE },
+                            );
+                            return built.map((s) => ({ ...s, autoSwitchToNext: false }));
                         })(),
                         (async () => {
                             const raw = (await (await fetch('/api/sources')).json()).sources ?? [];
                             const resolved = [];
                             for (const src of raw)
-                                if (src.items?.length) resolved.push(...await buildApiSources(src.items, src.baseUrl));
+                                if (src.items?.length) resolved.push(...await resolveSources(src.items, { streamingBaseUrl: src.baseUrl }));
                                 else resolved.push(src);
                             return resolved;
                         })(),
@@ -211,7 +216,7 @@
         }, [gracia.isInitialized]);
 
         const { camera, playback, xr } = gracia;
-        const isXR = gracia.mode === 'vr' || gracia.mode === 'ar';
+        const isXR = xr.isActive;
         const playIcon = playback.isBuffering
             ? html`<span class="spinner">\u27F3</span>`
             : playback.isPlaying ? '\u23F8' : '\u25B6';
@@ -223,14 +228,14 @@
                 <div class="ov abs">
                     <div class="top">
                         <div class="row">
-                            <button class="btn ${gracia.mode === 'pw' ? 'active' : ''}" onClick=${() => xr.setMode('pw')}>2D</button>
-                            <button class="btn ${gracia.mode === 'vr' ? 'active' : ''}" disabled=${!xr.vrSupported}
-                                onClick=${() => xr.vrSupported && (gracia.mode === 'vr' ? xr.setMode('pw') : xr.setMode('vr'))}>
-                                ${gracia.mode === 'vr' ? 'Exit VR' : 'VR'}</button>
+                            <button class="btn ${!isXR ? 'active' : ''}" onClick=${() => isXR && xr.exit()}>2D</button>
+                            <button class="btn ${gracia.xrMode === 'vr' ? 'active' : ''}" disabled=${!xr.vrSupported}
+                                onClick=${() => xr.vrSupported && (gracia.xrMode === 'vr' ? xr.exit() : xr.enter('vr'))}>
+                                ${gracia.xrMode === 'vr' ? 'Exit VR' : 'VR'}</button>
                             ${xr.arSupported && html`
-                                <button class="btn ${gracia.mode === 'ar' ? 'active' : ''}"
-                                    onClick=${() => gracia.mode === 'ar' ? xr.setMode('pw') : xr.setMode('ar')}>
-                                    ${gracia.mode === 'ar' ? 'Exit AR' : 'AR'}</button>`}
+                                <button class="btn ${gracia.xrMode === 'ar' ? 'active' : ''}"
+                                    onClick=${() => gracia.xrMode === 'ar' ? xr.exit() : xr.enter('ar')}>
+                                    ${gracia.xrMode === 'ar' ? 'Exit AR' : 'AR'}</button>`}
                         </div>
                         <div class="sep" />
                         <${SourceDropdown} sources=${playlist.sources} currentIndex=${playlist.index} onSelect=${i => playlist.goTo(i)} />
@@ -254,13 +259,7 @@
                             </div>`}
                     </div>
                     <div class="bot">
-                        ${!isXR && html`
-                            <div class="vb">
-                                <button class="vb-btn" onClick=${() => playback.togglePlay()}>${playIcon}</button>
-                                <${SeekBar} progress=${playback.duration > 0 ? (playback.currentTime / playback.duration) * 100 : 0} duration=${playback.duration} onSeek=${t => playback.seek(t)} />
-                                <span class="vb-time">${fmt(playback.currentTime)} / ${fmt(playback.duration)}</span>
-                                <button class="vb-btn" onClick=${() => playback.toggleMute()}>${muteIcon}</button>
-                            </div>`}
+                        ${!isXR && html`<${PlaybackControls} playback=${playback} playIcon=${playIcon} muteIcon=${muteIcon} />`}
                         ${gracia.error && html`<div class="status-bar"><span class="tag err">${gracia.error.message}</span></div>`}
                     </div>
                 </div>

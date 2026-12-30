@@ -13,7 +13,7 @@ a local file. The website controls that data.
 
 `GraciaApp.open` reports playback of Gracia streams and videos from HTTP or HTTPS URLs.
 The React player, the React hooks and `mountGraciaPlayer` use this method. The first report
-goes out when playback starts. Local files and static scenes do not produce playback reports.
+goes out when playback starts. Local files and 3DGS scenes do not produce playback reports.
 The SDK can retry reports for earlier videos when a new `GraciaApp` starts.
 
 The SDK sends stream reports to the content API. If the website uses a proxy for this API,

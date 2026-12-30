@@ -1,7 +1,8 @@
-import { GraciaReactPlayer } from "@gracia/web-sdk/core";
-import type { GraciaPlayerProps, StreamingItem } from "@gracia/web-sdk/core";
-import { useEffect, useState } from "react";
+import { GraciaPlayer, SceneManipulator, XROverlay } from "@gracia/web-sdk";
+import type { GraciaPlayerProps, StreamingSource } from "@gracia/web-sdk";
+import { useEffect, useMemo, useState } from "react";
 import type { CSSProperties } from "react";
+import * as THREE from "three";
 
 const DEMO_URL = "/api/market/api/v1/demo";
 const DEMO_TOKEN =
@@ -17,7 +18,7 @@ const playerLogger = {
   error: (error, data) => console.error(`[gracia] error (${data?.phase})`, error),
 } satisfies NonNullable<GraciaPlayerProps["eventLogger"]>;
 
-async function loadDemoItems(): Promise<StreamingItem[]> {
+async function loadDemoItems(): Promise<StreamingSource[]> {
   const demos = (await (await fetch(DEMO_URL)).json()) as DemoItem[];
 
   return demos.map((demo) => ({
@@ -29,15 +30,20 @@ async function loadDemoItems(): Promise<StreamingItem[]> {
 }
 
 export default function App() {
-  const [streaming, setStreaming] = useState<StreamingItem[]>([]);
+  const [sources, setSources] = useState<StreamingSource[]>([]);
   const [demoError, setDemoError] = useState<string | null>(null);
+  const plugins = useMemo(() => {
+    const overlay = new XROverlay(THREE);
+    overlay.bannerText = "EARLY BETA";
+    return [new SceneManipulator(), overlay];
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
 
     loadDemoItems()
       .then((items) => {
-        if (!cancelled) setStreaming(items);
+        if (!cancelled) setSources(items);
       })
       .catch((error) => {
         if (!cancelled) setDemoError(error instanceof Error ? error.message : String(error));
@@ -50,8 +56,9 @@ export default function App() {
 
   return (
     <main style={pageStyle}>
-      <GraciaReactPlayer
-        streaming={streaming}
+      <GraciaPlayer
+        sources={sources}
+        plugins={plugins}
         localFiles
         cameraControls
         style={playerStyle}

@@ -49,8 +49,8 @@ Strict Mode. [App.tsx](src/App.tsx) stores the stream list in state. It defines
 the styles and the logger outside the component.
 
 ```tsx
-<GraciaReactPlayer
-  streaming={streaming}
+<GraciaPlayer
+  sources={sources}
   localFiles
   cameraControls
   sceneSelector="menu"
@@ -59,8 +59,8 @@ the styles and the logger outside the component.
 />
 ```
 
-The styled player uses `__GRACIA_MODULE_URL__` automatically. For a custom UI, use
-`useGraciaPlayer({ containerRef, moduleUrl: __GRACIA_MODULE_URL__ })`.
+The styled player and `useGraciaPlayer` use `__GRACIA_MODULE_URL__` automatically. For an explicit
+URL, pass `useGraciaPlayer({ containerRef, wasmUrl: __GRACIA_MODULE_URL__ })`.
 
 ## Demo API and playback reports
 

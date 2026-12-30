@@ -1,18 +1,19 @@
 {
     "name": "@gracia/web-sdk",
-    "description": "Gracia — volumetric video SDK (player, app, Three.js, XR R3F, React hooks)",
+    "version": "1.0.0",
+    "description": "Gracia — 3DGS and 4DGS Web SDK (player, app, Three.js, PlayCanvas, React, WebXR)",
     "type": "module",
     "exports": {
-        "./core": {
+        ".": {
             "types": "./dist/GraciaSDK.d.ts",
-            "default": "./dist/GraciaSDK.982c1563a4d3d29d.js"
+            "default": "./dist/GraciaSDK.8996d7d422b52272.js"
         },
         "./aio": {
-            "default": "./dist/GraciaAIO.2b6f73035f67153f.js"
+            "default": "./dist/GraciaAIO.a4e5ac8100b21ee2.js"
         },
         "./wasm": {
             "types": "./dist/GraciaWebPlayer.d.ts",
-            "default": "./dist/GraciaWebPlayer.0150997bd74aa851.js"
+            "default": "./dist/GraciaWebPlayer.5598376a262572ec.js"
         },
         "./manifest": "./dist/gracia-manifest.json",
         "./vite-plugin": {
@@ -29,24 +30,33 @@
         "LICENSE",
         "README.md",
         "AGENTS.md",
+        "MIGRATION-v1.md",
         "PRIVACY.md"
     ],
     "peerDependencies": {
-        "@pmndrs/pointer-events": "6.6.30",
-        "@react-three/fiber": "9.6.1",
-        "@react-three/uikit": "1.0.74",
-        "react": "19.2.7",
-        "react-dom": "19.2.7",
-        "three": "0.187.0"
+        "@pmndrs/pointer-events": "^6.0.0",
+        "@preact/signals-core": "^1.0.0",
+        "@react-three/fiber": "^9.0.0",
+        "@react-three/uikit": "^1.0.0",
+        "playcanvas": "^2.0.0",
+        "react": "^19.0.0",
+        "react-dom": "^19.0.0",
+        "three": "^0.180.0"
     },
     "peerDependenciesMeta": {
         "@pmndrs/pointer-events": {
+            "optional": true
+        },
+        "@preact/signals-core": {
             "optional": true
         },
         "@react-three/fiber": {
             "optional": true
         },
         "@react-three/uikit": {
+            "optional": true
+        },
+        "playcanvas": {
             "optional": true
         },
         "react": {

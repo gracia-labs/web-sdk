@@ -154,7 +154,7 @@
                 <input type="file" id="fileInput" accept=".sog,.mint,.grv" style="display:none">
             </div>
             <div class="top-center">
-                <button type="button" class="pill-btn on" data-mode="pw">2D</button>
+                <button type="button" class="pill-btn on" data-mode="2d">2D</button>
                 <button type="button" class="pill-btn" data-mode="vr" disabled>VR</button>
                 <button type="button" class="pill-btn" data-mode="ar" disabled style="display:none">AR</button>
             </div>
@@ -202,9 +202,9 @@
     </div>
 
     <script type="module">
-    import { BoundaryRenderer, buildApiSources, GraciaApp, loadGraciaPlayer, SceneManipulator, THREE, XROverlay } from '@gracia/web-sdk/aio';
+    import { GraciaApp, loadGraciaPlayer, resolveSources, SceneManipulator, THREE, XROverlay } from '@gracia/web-sdk/aio';
 
-    // Debug panel (?debug=1) — must be before loadGraciaModule to capture its logs
+    // Debug panel (?debug=1) — must be before loadGraciaPlayer to capture its logs
     const _dbg = new URLSearchParams(location.search).get('debug') === '1';
     if (_dbg) {
         const hdr = document.getElementById('dbgLogToggle');
@@ -282,13 +282,13 @@
     let ctrlPanelForced = isDebug;
     let sessionStartTime = 0;
     let maxSceneOpened = 0;
-    let activeMode = 'pw';
+    let activeXR = 'none';
 
     function track(name, props) {
         const ev = {
             domain: location.hostname,
             url: location.href,
-            session_type: activeMode === 'vr' || activeMode === 'ar' ? 'vr' : '2d',
+            session_type: activeXR !== 'none' ? 'vr' : '2d',
             content_name: currentSource?.displayName || currentSource?.label,
             content_id: currentSource?.id,
             ...props,
@@ -399,7 +399,7 @@
             const c = player.clock.time, d = dur();
             if (!drag && d > 0) pos(clamp(c / d));
             time.textContent = `${fmt(c)} / ${fmt(d)}`;
-            muteBtn.style.display = (currentSource?.audio || player.hasSounds) ? '' : 'none';
+            muteBtn.style.display = (currentSource?.audioUrl || player.hasSounds) ? '' : 'none';
         })();
 
         return () => { cancelAnimationFrame(rafId); document.removeEventListener('keydown', onKey); bar.remove(); };
@@ -424,22 +424,13 @@
                     if (d.rawMetadata && Object.keys(d.rawMetadata).length > 0) {
                         return d.rawMetadata;
                     }
-                    const r = await fetch(`${STREAMING_BASE}/${d.streamingId}`, {
-                        headers: { 'X-VIEW-TOKEN': DEMO_TOKEN },
-                    });
-                    const { metadata, audioFileLink } = r.ok ? await r.json() : {};
-                    return {
-                        id: d.streamingId,
-                        label: d.label ?? metadata?.name ?? d.streamingId,
-                        url: `${STREAMING_BASE}/${d.streamingId}/`,
+                    const [src] = await resolveSources([{
+                        streamingId: d.streamingId,
                         token: DEMO_TOKEN,
-                        displayName: metadata?.name ?? undefined,
-                        audio: (audioFileLink && metadata?.withAudio !== false) ? audioFileLink : undefined,
-                        initialTransform: metadata?.initialSpawn ?? null,
-                        locked: false,
-                        resetPositionOnStart: true,
-                        autoSwitchToNext: false,
-                    };
+                        label: d.label,
+                        settings: { resetPositionOnStart: true },
+                    }], { streamingBaseUrl: STREAMING_BASE });
+                    return { ...src, autoSwitchToNext: false };
                 }));
             })(),
             (async () => {
@@ -448,7 +439,7 @@
                 const raw = (await res.json()).sources ?? [];
                 const resolved = [];
                 for (const src of raw)
-                    if (src.items?.length) resolved.push(...await buildApiSources(src.items, src.baseUrl));
+                    if (src.items?.length) resolved.push(...await resolveSources(src.items, { streamingBaseUrl: src.baseUrl }));
                     else resolved.push(src);
                 return resolved;
             })(),
@@ -486,12 +477,13 @@
     }
 
     function syncUI(app) {
-        const m = app?.mode ?? 'pw';
-        for (const b of document.querySelectorAll('[data-mode]')) b.classList.toggle('on', b.dataset.mode === m);
+        const xr = app?.xrMode ?? 'none';
+        const activeBtn = xr === 'none' ? '2d' : xr;
+        for (const b of document.querySelectorAll('[data-mode]')) b.classList.toggle('on', b.dataset.mode === activeBtn);
         const vr = document.querySelector('[data-mode="vr"]'), ar = document.querySelector('[data-mode="ar"]');
-        if (vr) { vr.disabled = !app?.supports('vr'); vr.textContent = m === 'vr' ? 'Exit VR' : 'VR'; }
-        if (ar) { ar.disabled = !app?.supports('ar'); ar.style.display = app?.supports('ar') ? '' : 'none'; ar.textContent = m === 'ar' ? 'Exit AR' : 'AR'; }
-        const canShow = m === 'pw' || m === 'hw';
+        if (vr) { vr.disabled = !app?.supportsXR('vr'); vr.textContent = xr === 'vr' ? 'Exit VR' : 'VR'; }
+        if (ar) { ar.disabled = !app?.supportsXR('ar'); ar.style.display = app?.supportsXR('ar') ? '' : 'none'; ar.textContent = xr === 'ar' ? 'Exit AR' : 'AR'; }
+        const canShow = xr === 'none';
         $('resetBtn').style.display = canShow ? '' : 'none';
         $('camSwitch').style.display = canShow ? '' : 'none';
         $('ctrlPanel').classList.toggle('visible', canShow && ctrlPanelForced);
@@ -526,7 +518,7 @@
 
         const resetBar = () => {
             disposeBar?.();
-            disposeBar = app && (app.mode === 'pw' || app.mode === 'hw') ? mountBar(app, $('barWrap')) : null;
+            disposeBar = app && app.xrMode === 'none' ? mountBar(app, $('barWrap')) : null;
         };
 
         const loadScene = idx => {
@@ -543,17 +535,15 @@
         };
 
         try {
-            const boundary = new BoundaryRenderer(THREE);
             try { overlay = new XROverlay(THREE); } catch {}
-            if (overlay) overlay.onBoundaryToggle = v => boundary.setVisible(v);
             await loadSources();
 
             app = await GraciaApp.create(
                 Player,
                 {
                     container: $('canvasWrap'),
-                    backend: params.get('mode') === 'hw' ? 'hybrid' : 'pure',
-                    plugins: [new SceneManipulator(), boundary, overlay],
+                    renderer: params.get('renderer') === 'webgl' ? 'webgl' : 'webgpu',
+                    plugins: [new SceneManipulator(), overlay],
                 }
             );
             if (app.player.buildUnixTime) {
@@ -579,7 +569,7 @@
                     loadScene((sceneIndex + 1) % sources.length);
                 }
             };
-            app.onModeChange = () => { activeMode = app.mode; isMuted = !app.audioEnabled; resetBar(); syncUI(app); };
+            app.onXRChange = () => { activeXR = app.xrMode; isMuted = !app.audioEnabled; resetBar(); syncUI(app); };
 
             app.onFrame = () => {
                 fps.tick();
@@ -593,7 +583,7 @@
             const onCtrlClick = e => {
                 const btn = e.target.closest('[data-ctrl]');
                 if (!btn || !app) return;
-                app.camera.setMode(btn.dataset.ctrl);
+                app.camera.configure({ mode: btn.dataset.ctrl });
                 syncCameraCtrl(app.camera.mode);
             };
             $('camSwitch').onclick = onCtrlClick;
@@ -611,7 +601,7 @@
             });
 
             $('resetBtn').onclick = () => {
-                if (!app || (app.mode !== 'pw' && app.mode !== 'hw')) return;
+                if (!app || app.xrMode !== 'none') return;
                 track('streaming_reset_clicked');
                 const src = sources[sceneIndex];
                 if (src?.initialTransform) {
@@ -635,9 +625,9 @@
                     showLoader(firstReady);
                     if (name.endsWith('.sog')) {
                         const f = await handle.getFile();
-                        app.open({ file: f, type: 'static' });
+                        app.open({ file: f, format: 'sog' });
                     } else {
-                        app.open({ localFile: handle, ...(name.endsWith('.grv') && { type: 'grv' }) });
+                        app.open({ file: handle, ...(name.endsWith('.grv') && { format: 'grv' }) });
                     }
                 } else {
                     $('fileInput').click();
@@ -649,12 +639,12 @@
                 $('srcToggle').textContent = f.name;
                 showLoader(firstReady);
                 const isSog = f.name.endsWith('.sog');
-                app.open(isSog ? { file: f, type: 'static' } : { file: f, ...(f.name.endsWith('.grv') && { type: 'grv' }) });
+                app.open(isSog ? { file: f, format: 'sog' } : { file: f, ...(f.name.endsWith('.grv') && { format: 'grv' }) });
             };
 
             if (overlay) {
                 overlay.sources = sources;
-                overlay.onSceneChange = idx => loadScene(idx);
+                overlay.onSceneChange = (_source, idx) => loadScene(idx);
                 overlay.bannerText = 'EARLY BETA, 80+ MBPS INTERNET SPEED REQUIRED';
                 const EVT_MAP = {
                     play_pause:   d => d?.playing ? 'streaming_play_clicked' : 'streaming_pause_clicked',
@@ -676,7 +666,7 @@
                 const req = b.dataset.mode;
                 try {
                     if (req === 'vr' || req === 'ar') {
-                        if (app.mode === req) await app.exitXR();
+                        if (app.xrMode === req) await app.exitXR();
                         else {
                             track('player_streaming_launch_in_vr_clicked');
                             if (app.xr) await app.exitXR();

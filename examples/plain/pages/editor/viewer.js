@@ -4,7 +4,6 @@ import {
     loadGraciaPlayer,
     OrbitControls,
     SplatsObject,
-    screenView,
     THREE,
     TrackballControls,
     TransformControls,
@@ -13,6 +12,7 @@ import {
 import { BoundsObject } from "./bounds.js";
 import { ShapeHandles } from "./handles.js";
 import { defaultBounds, IDENTITY_TRS } from "./metadata.js";
+import { screenView } from "./screen-view.js";
 import {
     createCenterMarker,
     createEyeMarker,
@@ -259,17 +259,12 @@ export class Viewer {
             this.#player.remove(this.#videoObj);
             this.#videoObj = null;
         }
-        const seq = ++this.#videoSeq;
-        const src = source.handle ? { localFile: source.handle } : { file: source.file };
-        if (source.name?.toLowerCase().endsWith(".grv")) src.type = "grv";
-        void this.#player.add(src).then((obj) => {
-            if (seq !== this.#videoSeq) {
-                this.#player.remove(obj);
-                return;
-            }
-            this.#videoObj = obj;
-            this.#player.play();
-        });
+        ++this.#videoSeq;
+        const file = source.handle ?? source.file;
+        this.#videoObj = source.name?.toLowerCase().endsWith(".grv")
+            ? this.#player.openGrvFile(file)
+            : this.#player.openMintFile(file);
+        this.#player.play();
         applyTrs(this.#splats, trs);
         this.#splats.updateMatrixWorld(true);
         this.#content = { ...this.#content, video: source.name };
@@ -284,7 +279,7 @@ export class Viewer {
             this.#player.remove(this.#staticObj);
             this.#staticObj = null;
         }
-        this.#staticObj = await this.#player.add({ file, type: "static" });
+        this.#staticObj = await this.#player.openSogFile(file);
         applyTrs(this.#staticPivot, trs);
         this.#staticObj.setTransform(this.#staticPivot.matrix.elements);
         this.#content = { ...this.#content, environment: source.name };
@@ -727,7 +722,7 @@ export class Viewer {
     }
 
     #syncScreenCamera() {
-        const bb = this.#videoObj ? this.#videoObj.box() : null;
+        const bb = this.#videoObj ? this.#videoObj.bounds : null;
         this.#screenCamera.visible = !!bb;
         if (!bb) return;
         this.#splats.updateMatrixWorld();

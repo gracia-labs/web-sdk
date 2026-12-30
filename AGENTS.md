@@ -1,24 +1,21 @@
 # AGENTS.md
 
-Use this guide to integrate `@gracia/web-sdk`. See the [API overview](README.md#api-overview)
-and the [type declarations](dist/GraciaSDK.d.ts) for the public contract.
+Use this guide to integrate `@gracia/web-sdk`. See the [API overview](README.md#api-overview),
+the [v1 migration guide](MIGRATION-v1.md), and `dist/GraciaSDK.d.ts` / `dist/GraciaWebPlayer.d.ts`.
 
 ## 1. Pick the entry point
 
 | App stack | Import from | Main API |
 | --- | --- | --- |
-| React with the default UI | `@gracia/web-sdk/core` | `GraciaReactPlayer` |
-| React with a custom UI | `@gracia/web-sdk/core` | `useGraciaPlayer`, `useGraciaPlaylist` |
-| Plain HTML | `@gracia/web-sdk/aio` | `mountGraciaPlayer` or `GraciaApp` |
-| Three.js | `@gracia/web-sdk/aio` or `/core` | `SplatsObject` and `loadGraciaPlayer` |
-| PlayCanvas (WebGL2) | `@gracia/web-sdk/aio` or `/core` | `GraciaSplats` and `loadGraciaPlayer` |
-| Custom WebGPU or WebGL2 engine | `@gracia/web-sdk/wasm` | `GraciaWebPlayer` |
+| Bundled app (React, Three.js, PlayCanvas, XR, vanilla) | `@gracia/web-sdk` | `GraciaPlayer`, `mountGraciaPlayer`, `useGraciaPlayer`, `useGraciaPlaylist`, `usePlaybackTime`, `GraciaApp`, `SplatsObject`, `GraciaSplats`, `SceneManipulator`, `XROverlay`, `ModernControls`, `BoundaryRenderer` |
+| Plain HTML | `@gracia/web-sdk/aio` | All exports with vendored React and Three.js |
+| Custom WebGPU or WebGL2 engine | `@gracia/web-sdk/wasm` | `GraciaWebPlayer`, `Camera`, `CameraKey` |
 
 ## 2. Install
 
-Follow [Install](README.md#install). The `/core` bundle imports all seven packages at
-module load, even for one export. Check that the app can resolve `@preact/signals-core`
-directly. The `/aio` bundle includes its own React and Three.js.
+Follow [Install](README.md#install). `@gracia/web-sdk` externalizes optional peer dependencies
+listed in [`package.json`](package.json). The `/aio` bundle includes its own React and Three.js,
+and `/wasm` has zero JS dependencies.
 
 ## 3. Configure the bundler and WASM file
 
@@ -40,8 +37,7 @@ Run the player in the browser. The loader depends on the UI.
 
 | UI | How to supply the module |
 | --- | --- |
-| `GraciaReactPlayer`, `mountGraciaPlayer` | Define `__GRACIA_MODULE_URL__` at build time or pass a stable `moduleFactory`. Neither accepts `moduleUrl`. |
-| `useGraciaPlayer` | Pass `moduleUrl` or `moduleFactory` with `containerRef`. |
+| `GraciaPlayer`, `mountGraciaPlayer`, `useGraciaPlayer` | Pass `wasmUrl` (or `moduleFactory`), or define `__GRACIA_MODULE_URL__` with `graciaPlugin`. |
 | Custom host | Call `await loadGraciaPlayer(wasmUrl)`. |
 
 ### Plain HTML
@@ -52,11 +48,12 @@ entry when you call `loadGraciaPlayer()` without a URL.
 
 ## 4. Minimal correct integrations
 
-### React (`GraciaReactPlayer`)
+### React (`GraciaPlayer`)
 
-Use the [React example](README.md#react). Give the player a height. Keep the same
-`sources`, `streaming` and `scenario` objects until the content changes. For custom
-hooks, also keep the same plugin list and module factory between renders.
+Use the [React example](README.md#react). Give the player a height. Pass any mix of URLs, local
+files, and `{ streamingId, token }` items in `sources`. Subscribe to playhead time in leaf
+components with `usePlaybackTime(gracia.playback)`. For WebXR controls, pass `plugins` such as
+`SceneManipulator` and `XROverlay`.
 
 ### Three.js (`SplatsObject`)
 
@@ -75,7 +72,7 @@ const player = await Player.create({
   format: navigator.gpu.getPreferredCanvasFormat(),
 });
 const splats = new SplatsObject(player, {
-  source: { type: "grv", url: "https://example.com/scene.grv" },
+  source: { format: "grv", url: "https://example.com/scene.grv" },
 });
 const scene = new THREE.Scene();
 scene.add(splats);
@@ -83,7 +80,7 @@ scene.add(splats);
 
 Use the [WebGPU example](examples/plain/pages/threejs-wgpu.html) for the camera and
 render loop. Enable MSAA only if other meshes need it. For [WebGL2](examples/plain/pages/three.html),
-pass `{ device, gl: glRenderer.getContext(), path: "hybrid" }` to `Player.create`.
+pass `{ device, gl: glRenderer.getContext(), renderer: "webgl" }` to `Player.create`.
 Get the device from `await Player.requestDevice()`.
 
 Stop the render loop before teardown. Call `splats.dispose()` before `player.dispose()`.
@@ -92,7 +89,7 @@ Release the renderer after the player.
 ### Raw engine (`GraciaWebPlayer`)
 
 Use the plain HTML import map and a `<canvas>` element. Pass a `GPUTexture` to
-`frame`. The player creates the texture view.
+`renderFrame`. The player creates the texture view.
 
 ```js
 import { GraciaWebPlayer } from "@gracia/web-sdk/wasm";
@@ -103,12 +100,12 @@ const device = await GraciaWebPlayer.requestDevice();
 const format = navigator.gpu.getPreferredCanvasFormat();
 ctx.configure({ device, format, alphaMode: "premultiplied" });
 const player = await GraciaWebPlayer.create({ device, format });
-await player.add({ type: "grv", url: "https://example.com/scene.grv" });
+player.openGrvStream("https://example.com/scene.grv");
 player.play();
 
 function draw(now) {
-  const color = ctx.getCurrentTexture();
-  player.frame({ now, width: canvas.width, height: canvas.height, color });
+  const target = ctx.getCurrentTexture();
+  player.renderFrame({ now, width: canvas.width, height: canvas.height, target });
   frameId = requestAnimationFrame(draw);
 }
 let frameId = requestAnimationFrame(draw);
@@ -136,10 +133,10 @@ in that order. The host owns the device. Call `device.destroy()` after the last 
 
 | Symptom | Check |
 | --- | --- |
-| No `navigator.gpu` | Use HTTPS or localhost. Both the pure and hybrid paths need WebGPU. |
+| No `navigator.gpu` | Use HTTPS or localhost. Both the WebGPU and WebGL renderers need WebGPU compute. |
 | WASM 404 or syntax error | Check the asset URL and response type. An HTML fallback can return HTTP 200 for a missing file. |
-| Blank remote GRV | Check for HTTP 206 and cross-origin access. For `missing-head`, pass the head bytes as `head`. |
-| Hybrid path drops splats | Check `player.cutSplats > 0`. The hybrid limit is 524,288 splats. Use pure WebGPU for larger scenes. |
+| Blank remote GRV | Check for HTTP 206 and cross-origin access. |
+| WebGL renderer drops splats | Check `player.cutSplats > 0`. The WebGL limit is 524,288 splats. Use WebGPU for larger scenes. |
 | React restarts the scene | Check the identity of the source arrays, scenario and loader. |
 | Three.js device limit error | Pass the result of `Player.rendererParameters()` to `WebGPURenderer` before `init()`. |
 | Duplicate React or Three.js | Check the plugin's `dedupe` list and the origin of each import. |
